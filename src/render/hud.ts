@@ -164,7 +164,14 @@ export class Hud extends Container {
       this.heatNum.position.set(w - 124, 22);
       this.heatNum.style.fontSize = 22;
       this.heatBar.position.set(w - 124, 52);
-      this.net.visible = this.netTitle.visible = this.toolTitle.visible = this.tools.visible = false;
+      this.toolTitle.visible = this.tools.visible = false;
+      const roomy = h >= 180;
+      this.net.visible = this.netTitle.visible = roomy;
+      if (roomy) {
+        this.netTitle.position.set(16, 118);
+        this.net.position.set(16, 134);
+        this.net.resize(w - 32, h - 142);
+      }
     } else {
       b.moveTo(0, 0).lineTo(0, h).stroke({ color: C.g3, width: 1 });
       this.objTitle.position.set(14, 14);

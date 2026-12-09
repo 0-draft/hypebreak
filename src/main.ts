@@ -103,7 +103,8 @@ async function main(): Promise<void> {
     const headH = 36;
     const chipH = 44;
     const hudW = compact ? W : 300;
-    const hudH = compact ? 96 : H - headH;
+    // tall phones get room for the network map under the objectives
+    const hudH = compact ? (H >= 700 ? 260 : 96) : H - headH;
     const tx = 16;
     const ty = compact ? headH + hudH + 8 : headH + 10;
     const tw = (compact ? W : W - hudW) - 32;
