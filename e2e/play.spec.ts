@@ -45,7 +45,7 @@ test("full playthrough with real keyboard input", async ({ page }) => {
   test.setTimeout(480_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto("/");
+  await page.goto("./");
   await page.waitForSelector("canvas");
   await page.keyboard.press("Enter");
 
@@ -104,7 +104,7 @@ test("full playthrough with real keyboard input", async ({ page }) => {
 });
 
 test("japanese IME confirm-Enter does not execute a command", async ({ page }) => {
-  await page.goto("/?m=0");
+  await page.goto("./?m=0");
   await waitPhase(page, "play");
   const input = page.locator("#cmd");
   await input.fill("ちょっと");
@@ -114,7 +114,7 @@ test("japanese IME confirm-Enter does not execute a command", async ({ page }) =
 });
 
 test("IME keystrokes still drive the cover-traffic typer", async ({ page }) => {
-  await page.goto("/?m=3");
+  await page.goto("./?m=3");
   await waitPhase(page, "typerWait");
   const input = page.locator("#cmd");
   for (let i = 0; i < 6; i++) await input.dispatchEvent("keydown", { key: "Process", keyCode: 229, isComposing: true });
@@ -125,7 +125,7 @@ test("IME keystrokes still drive the cover-traffic typer", async ({ page }) => {
 });
 
 test("Enter on the log-off prompt keeps you in", async ({ page }) => {
-  await page.goto("/?m=0");
+  await page.goto("./?m=0");
   await waitPhase(page, "play");
   await run(page, "exit");
   await page.keyboard.press("Enter");
@@ -138,7 +138,7 @@ test("Enter on the log-off prompt keeps you in", async ({ page }) => {
 test("title: era picker and language toggle", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto("/");
+  await page.goto("./");
   await page.waitForSelector("canvas");
   await page.waitForTimeout(2500);
   await page.screenshot({ path: `e2e/__shots__/${info.project.name}-title-2026-en.png` });
@@ -158,7 +158,7 @@ test("screens render without page errors", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   for (const m of [1, 3, 5]) {
-    await page.goto(`/?m=${m}`);
+    await page.goto(`./?m=${m}`);
     await waitPhase(page, m === 3 ? "typerWait" : "play");
     if (m === 3) {
       for (let i = 0; i < 30; i++) {
