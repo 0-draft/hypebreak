@@ -1,7 +1,10 @@
 name: Deploy to GitHub Pages
 
+# deploys only commits on main that passed CI, then plays the live site
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -12,21 +15,28 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      entry: ${{ steps.entry.outputs.entry }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm test
       - run: npm run build
+      - id: entry
+        name: remember the entry bundle name
+        run: echo "entry=$(grep -o 'assets/index-[^"]*\.js' dist/index.html | head -1)" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -35,9 +45,52 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  smoke:
+    name: smoke test the live site
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: wait for the new build to be served
+        env:
+          URL: ${{ needs.deploy.outputs.url }}
+          ENTRY: ${{ needs.build.outputs.entry }}
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsSL "$URL?cb=$i-$RANDOM" | grep -qF "$ENTRY"; then echo "serving $ENTRY"; exit 0; fi
+            sleep 6
+          done
+          echo "::error::$URL never served $ENTRY"
+          exit 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p e2e/__shots__
+      - name: play the live site
+        env:
+          E2E_BASE_URL: ${{ needs.deploy.outputs.url }}
+        run: npx playwright test
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke
+          path: |
+            playwright-report/
+            e2e/__shots__/
+          retention-days: 14
