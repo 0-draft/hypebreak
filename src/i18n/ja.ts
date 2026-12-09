@@ -23,6 +23,7 @@ export const ja: Catalog = {
     stare: "👁 グラフを見ている……",
     endingsSeen: (n, total, boxes) => `エンディング ${n}/${total}  ${boxes}`,
     copied: (n) => `${n} 行コピーした`,
+    copyHint: "⌘C / Ctrl+C でコピー",
   },
   cmd: {
     help: [

@@ -8,7 +8,7 @@ import { locale, setLocale, T } from "./i18n";
 import { PostFx } from "./render/fx";
 import { Hud } from "./render/hud";
 import { BossBox, Button, Modal, QteBox, Stamp, Toasts } from "./render/overlays";
-import { TerminalView } from "./render/terminal";
+import { type Pos, TerminalView } from "./render/terminal";
 import { C, dot, mono } from "./render/theme";
 import { scramble, TitleScene } from "./render/title";
 
@@ -248,6 +248,9 @@ async function main(): Promise<void> {
       ta.remove();
       input.focus({ preventScroll: true });
     }
+    flashCopied(lines);
+  }
+  function flashCopied(lines: number): void {
     copiedLbl.text = T().ui.copied(lines);
     copiedLbl.position.set(L.tx + L.tw - copiedLbl.width, L.ty + 2);
     gsap.killTweensOf(copiedLbl);
@@ -258,36 +261,53 @@ async function main(): Promise<void> {
     const text = term.selectionText();
     void copyText(text, text ? text.split("\n").length : 0);
   }
-  const toTerm = (e: PointerEvent): { x: number; y: number } => {
+  const toTerm = (e: MouseEvent): { x: number; y: number } => {
     const p = new Point();
     app.renderer.events.mapPositionToPoint(p, e.clientX, e.clientY);
     return { x: p.x - L.tx, y: p.y - L.ty };
   };
-  let drag: { from: number; x: number; y: number; moved: boolean } | null = null;
-  app.canvas.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "mouse" || e.button !== 0 || title.visible || modal.visible) return;
+  // select like a normal terminal: drag for a range, double-click a word, triple-click a line; ⌘C / Ctrl+C copies
+  let drag: { from: Pos; x: number; y: number; moved: boolean } | null = null;
+  const hint = (): void => {
+    copiedLbl.text = T().ui.copyHint;
+    copiedLbl.position.set(L.tx + L.tw - copiedLbl.width, L.ty + 2);
+    gsap.killTweensOf(copiedLbl);
+    gsap.fromTo(copiedLbl, { alpha: 0.9 }, { alpha: 0, delay: 1.6, duration: 0.4 });
+  };
+  // mousedown, not pointerdown: only mouse events carry the click count in `detail`
+  app.canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || title.visible || modal.visible) return;
     const p = toTerm(e);
     if (!term.inOutput(p.x, p.y)) return;
-    const i = term.lineAt(p.y);
-    drag = { from: i, x: e.clientX, y: e.clientY, moved: false };
-    if (e.detail >= 2 && i >= 0) {
-      // double-click grabs one line
-      term.select(i, i);
-      copySelection();
+    const at = term.posAt(p.x, p.y);
+    if (!at) return;
+    if (e.detail >= 2) {
+      term.selectUnit(at, e.detail === 2 ? "word" : "line");
       drag = null;
+      if (term.hasSelection) hint();
+      return;
     }
+    term.clearSelection();
+    drag = { from: at, x: e.clientX, y: e.clientY, moved: false };
   });
   app.canvas.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
     drag.moved = true;
-    term.select(drag.from, term.lineAt(toTerm(e).y));
+    const p = toTerm(e);
+    term.select(drag.from, term.posAt(p.x, Math.min(p.y, L.th - term.promptRect().h - 1)));
   });
   window.addEventListener("pointerup", () => {
-    if (!drag) return;
-    if (drag.moved) copySelection();
-    else term.clearSelection();
+    if (drag?.moved && term.hasSelection) hint();
     drag = null;
+  });
+  // the browser's own copy (menu, shortcut) picks up the terminal selection too
+  document.addEventListener("copy", (e) => {
+    if (!term.hasSelection || input.selectionStart !== input.selectionEnd) return;
+    e.preventDefault();
+    const text = term.selectionText();
+    e.clipboardData?.setData("text/plain", text);
+    flashCopied(text.split("\n").length);
   });
 
   /* ---------------- input ---------------- */

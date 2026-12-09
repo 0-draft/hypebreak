@@ -4,6 +4,14 @@ import { ART_URLS, C, LINE_COLOR, mono } from "./theme";
 
 const MAX_LINES = 400;
 
+/** a caret between characters: output line, wrapped row inside it, column in that row */
+export interface Pos {
+  line: number;
+  row: number;
+  col: number;
+}
+const cmp = (p: Pos, q: Pos): number => p.line - q.line || p.row - q.row || p.col - q.col;
+
 class LineView extends Container {
   private bg: Graphics | null = null;
   readonly txt: Text;
@@ -68,7 +76,7 @@ export class TerminalView extends Container {
   private ghostText: Text;
   private ghost = "";
   private selG = new Graphics();
-  private sel: { a: number; b: number } | null = null;
+  private sel: { a: Pos; b: Pos } | null = null;
   private ps1 = "";
   private input = "";
   private password = false;
@@ -134,7 +142,10 @@ export class TerminalView extends Container {
       if (old) {
         this.byId.delete(old.id);
         old.view.destroy({ children: true });
-        if (this.sel) this.sel = this.sel.a > 0 ? { a: this.sel.a - 1, b: Math.max(0, this.sel.b - 1) } : null;
+        if (this.sel) {
+          const { a, b } = this.sel;
+          this.sel = a.line > 0 ? { a: { ...a, line: a.line - 1 }, b: { ...b, line: b.line - 1 } } : null;
+        }
       }
     }
     this.scroll = 0;
@@ -211,22 +222,61 @@ export class TerminalView extends Container {
 
   /* ---------------- selection (copy) ---------------- */
 
-  /** index of the output line under a local y, clamped to the visible range */
-  lineAt(y: number): number {
-    if (!this.lines.length) return -1;
-    for (let i = this.lines.length - 1; i >= 0; i--) {
-      const v = (this.lines[i] as { view: LineView }).view;
-      if (y >= v.y) return i;
+  /** wrapped rows of a line as drawn, so a point maps to the character under it */
+  private rows(v: LineView): { rows: string[]; lh: number } {
+    const st = v.txt.style;
+    const m = CanvasTextMetrics.measureText(v.txt.text, st);
+    return { rows: m.lines, lh: m.lineHeight || st.lineHeight || this.fs * 1.5 };
+  }
+  private colAt(row: string, x: number, st: TextStyle): number {
+    // closest caret position: past the middle of a glyph means after it
+    let prev = 0;
+    for (let i = 0; i < row.length; i++) {
+      const w = CanvasTextMetrics.measureText(row.slice(0, i + 1), st).width;
+      if (x < (prev + w) / 2) return i;
+      prev = w;
     }
-    return 0;
+    return row.length;
+  }
+  /** caret position (line, wrapped row, column) under a local point */
+  posAt(x: number, y: number): Pos | null {
+    if (!this.lines.length) return null;
+    let i = this.lines.length - 1;
+    for (; i > 0; i--) if (y >= (this.lines[i] as { view: LineView }).view.y) break;
+    const v = (this.lines[i] as { view: LineView }).view;
+    const { rows, lh } = this.rows(v);
+    const ry = y - v.y - v.txt.y;
+    if (ry < 0) return { line: i, row: 0, col: 0 };
+    const row = Math.min(rows.length - 1, Math.max(0, Math.floor(ry / lh)));
+    if (ry >= rows.length * lh) return { line: i, row, col: (rows[row] ?? "").length };
+    return { line: i, row, col: this.colAt(rows[row] ?? "", x, v.txt.style) };
   }
   /** true if a local point is over the output area (not the prompt) */
   inOutput(x: number, y: number): boolean {
     return x >= -6 && x <= this.w + 6 && y >= 0 && y < this.h - this.promptH();
   }
-  select(a: number, b: number): void {
-    this.sel = a < 0 ? null : { a: Math.min(a, b), b: Math.max(a, b) };
+  select(a: Pos | null, b: Pos | null): void {
+    if (!a || !b) this.sel = null;
+    else this.sel = cmp(a, b) <= 0 ? { a, b } : { a: b, b: a };
+    if (this.sel && cmp(this.sel.a, this.sel.b) === 0) this.sel = null;
     this.drawSel();
+  }
+  /** grow a caret to the word (2 clicks) or the whole line (3 clicks) around it */
+  selectUnit(p: Pos, unit: "word" | "line"): void {
+    const v = this.lines[p.line]?.view;
+    if (!v) return;
+    const { rows } = this.rows(v);
+    if (unit === "line") {
+      this.select({ line: p.line, row: 0, col: 0 }, { line: p.line, row: rows.length - 1, col: (rows.at(-1) ?? "").length });
+      return;
+    }
+    const r = rows[p.row] ?? "";
+    const isWord = (ch: string) => /[^\s]/.test(ch) && !/[()[\]{}<>"'`,;|]/.test(ch);
+    let a = p.col;
+    let b = p.col;
+    while (a > 0 && isWord(r[a - 1] as string)) a--;
+    while (b < r.length && isWord(r[b] as string)) b++;
+    this.select({ ...p, col: a }, { ...p, col: b });
   }
   clearSelection(): void {
     this.sel = null;
@@ -236,19 +286,43 @@ export class TerminalView extends Container {
     return this.sel != null;
   }
   selectionText(): string {
-    if (!this.sel) return "";
-    return this.lines
-      .slice(this.sel.a, this.sel.b + 1)
-      .map((l) => l.view.txt.text)
-      .join("\n");
+    const s = this.sel;
+    if (!s) return "";
+    const out: string[] = [];
+    for (let i = s.a.line; i <= s.b.line; i++) {
+      const v = this.lines[i]?.view;
+      if (!v) continue;
+      const { rows } = this.rows(v);
+      let t = "";
+      rows.forEach((r, ri) => {
+        const from = i === s.a.line && ri < s.a.row ? null : i === s.a.line && ri === s.a.row ? s.a.col : 0;
+        const to = i === s.b.line && ri > s.b.row ? null : i === s.b.line && ri === s.b.row ? s.b.col : r.length;
+        if (from == null || to == null) return;
+        t += r.slice(from, to);
+      });
+      out.push(t);
+    }
+    return out.join("\n");
   }
   private drawSel(): void {
     this.selG.clear();
-    if (!this.sel) return;
-    for (let i = this.sel.a; i <= this.sel.b; i++) {
+    const s = this.sel;
+    if (!s) return;
+    for (let i = s.a.line; i <= s.b.line; i++) {
       const v = this.lines[i]?.view;
       if (!v?.visible) continue;
-      this.selG.rect(-4, v.y + v.txt.y, this.w + 8, Math.max(v.txt.height, 4)).fill({ color: C.g, alpha: 0.18 });
+      const { rows, lh } = this.rows(v);
+      const st = v.txt.style;
+      rows.forEach((r, ri) => {
+        const from = i === s.a.line && ri < s.a.row ? null : i === s.a.line && ri === s.a.row ? s.a.col : 0;
+        const to = i === s.b.line && ri > s.b.row ? null : i === s.b.line && ri === s.b.row ? s.b.col : r.length;
+        if (from == null || to == null) return;
+        const x0 = CanvasTextMetrics.measureText(r.slice(0, from), st).width;
+        const x1 = CanvasTextMetrics.measureText(r.slice(0, to), st).width;
+        // a selected line break shows as a small tail, like a real terminal
+        const tail = (i < s.b.line || ri < (i === s.b.line ? s.b.row : rows.length - 1)) && to === r.length ? 6 : 0;
+        if (x1 + tail > x0) this.selG.rect(x0, v.y + v.txt.y + ri * lh, x1 - x0 + tail, lh).fill({ color: C.g, alpha: 0.35 });
+      });
     }
   }
 

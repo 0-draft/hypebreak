@@ -144,23 +144,29 @@ test("predictive input: → accepts the ghost, the bar offers whole lines", asyn
   await expect(input).toHaveValue("unlock");
 });
 
-test("drag over the output copies it", async ({ page, context }, info) => {
+test("select text in the output and copy it", async ({ page, context }, info) => {
   test.skip(info.project.name === "phone", "mouse selection is a desktop feature");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("./?m=0");
   await waitPhase(page, "play");
   await run(page, "whoami");
-  const box = await page.locator("canvas").boundingBox();
-  if (!box) throw new Error("no canvas");
-  // the output sits above the prompt on the left; sweep the lower part of it
-  const x = box.x + 40;
-  const bottom = await page.locator("#cmd").boundingBox();
-  if (!bottom) throw new Error("no input");
-  await page.mouse.move(x, bottom.y - 60);
+  const prompt = await page.locator("#cmd").boundingBox();
+  if (!prompt) throw new Error("no input");
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  // the whoami answer is the last output line, right above the prompt
+  const y = prompt.y - 8;
+  // drag across part of it: a range, not the whole line
+  await page.mouse.move(prompt.x + 2, y);
   await page.mouse.down();
-  await page.mouse.move(x + 200, bottom.y - 4, { steps: 6 });
+  await page.mouse.move(prompt.x + 45, y, { steps: 5 });
   await page.mouse.up();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("ghost (");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(clip).toMatch(/^gho/);
+  expect((await clip()).length).toBeLessThan(10);
+  // triple-click takes the whole line
+  await page.mouse.click(prompt.x + 20, y, { clickCount: 3 });
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(clip).toContain("ghost (ex-engineer");
 });
 
 test("title: era picker and language toggle", async ({ page }, info) => {

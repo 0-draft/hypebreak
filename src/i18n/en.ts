@@ -22,6 +22,7 @@ export const en = {
     stare: "👁 watching the graph……",
     endingsSeen: (n: number, total: number, boxes: string) => `Endings ${n}/${total}  ${boxes}`,
     copied: (n: number) => `copied ${n} line${n === 1 ? "" : "s"}`,
+    copyHint: "⌘C / Ctrl+C to copy",
   },
   cmd: {
     help: [
