@@ -154,13 +154,23 @@ export class TitleScene extends Container {
   }
 
   private async playBoot(): Promise<void> {
-    let y = 0;
     for (const [line, col] of PACK.boot) {
-      const t = new Text({ text: "", style: mono(12.5, BOOT_COLOR[col]) });
-      t.y = y;
-      y += 20;
+      const t = new Text({ text: "", style: mono(12.5, BOOT_COLOR[col], { wordWrap: true, breakWords: true, wordWrapWidth: this.textW, lineHeight: 18 }) });
       this.boot.addChild(t);
+      this.stackBoot();
       await scramble(t, line, 260);
+      this.stackBoot();
+      if (this.w > 0) this.layout(this.w, this.h);
+    }
+  }
+  private textW = 600;
+  /** boot lines wrap on phones, so each sits under the real height of the one above */
+  private stackBoot(): void {
+    let y = 0;
+    for (const t of this.boot.children as Text[]) {
+      t.style.wordWrapWidth = this.textW;
+      t.y = y;
+      y += Math.max(20, t.height + 2);
     }
   }
 
@@ -170,7 +180,6 @@ export class TitleScene extends Container {
     this.rain.resize(w, h);
     const narrow = w < 820;
     const pw = Math.min(720, w - 32);
-    const ph = 520;
     let px = (w - pw) / 2;
     if (this.art) {
       // the art keeps its empty right side free for the title panel
@@ -179,18 +188,27 @@ export class TitleScene extends Container {
       this.art.position.set((w - this.art.texture.width * k) / 2, (h - this.art.texture.height * k) / 2);
       if (!narrow) px = Math.max(16, w - pw - 48);
     }
-    const py = Math.max(16, (h - ph) / 2);
-    this.panel.clear().rect(px, py, pw, ph).fill({ color: C.bg, alpha: 0.9 }).stroke({ color: C.g3, width: 1 });
+    this.textW = pw - 52;
+    this.sub.style.wordWrap = true;
+    this.sub.style.breakWords = true;
+    this.sub.style.wordWrapWidth = this.textW;
+    this.stackBoot();
+    // measure the content first, then size the panel around it
+    const bootH = Math.max(130, this.boot.height + 14);
+    const est = 26 + 70 + 8 + 40 + 18 + bootH + 48 + 56 + 100;
+    const py = Math.max(16, (h - Math.max(520, est)) / 2);
     this.logo.style.fontSize = Math.max(30, Math.min(64, pw / 10.5));
     this.logo.position.set(px + 26, py + 26);
     this.sub.style.fontSize = Math.round(this.logo.style.fontSize * 0.42);
     this.sub.position.set(px + 26, this.logo.y + this.logo.height + 8);
     this.boot.position.set(px + 26, this.sub.y + this.sub.height + 18);
-    this.picker.position.set(px + 26, this.boot.y + 150);
+    this.picker.position.set(px + 26, this.boot.y + bootH);
     this.picker.scale.set(Math.min(1, (pw - 52) / Math.max(1, this.picker.width / this.picker.scale.x)));
     this.start.position.set(px + 26, this.picker.y + 48);
     this.note.style.wordWrapWidth = pw - 52;
     this.note.position.set(px + 26, this.start.y + 56);
+    const ph = Math.max(520, this.note.y + this.note.height + 26 - py);
+    this.panel.clear().rect(px, py, pw, ph).fill({ color: C.bg, alpha: 0.9 }).stroke({ color: C.g3, width: 1 });
   }
 
   tick(dtMs: number): void {
