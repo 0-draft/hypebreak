@@ -1,0 +1,106 @@
+[English](README.md) | [日本語](README.ja.md)
+
+# HYPEBREAK
+
+会社はあなたを、その年の流行りモノに置き換えた。裏口から戻って、その正体を全社に暴け。
+
+![HYPEBREAK: ネットワークを scan して gateway の署名を突破するところ](docs/hero.gif)
+
+**[▶ 今すぐ遊ぶ](https://kanywst.github.io/hypebreak/)** ── ブラウザで動く。PC でもスマホでも。既定は英語、タイトル画面で日本語に切り替えられる。
+
+## これは何？
+
+偽物の端末で遊ぶ、皮肉たっぷりのハッカーゲーム。あなたは Deadline 工業のエンジニアだったが、社長がチームごと「中身を誰も見ていない製品」に置き換えた。今夜、自宅のリグ `ghost` から中継を経由し、gateway を突破して、その製品の正体を突き止め、朝の全社朝会までに全社の画面へ真実を流す。
+
+年代を選ぶと、流行りモノも変わる。
+
+| 年代 | あなたを置き換えたもの |
+| --- | --- |
+| 1999 | Y2K 完全対応スイート |
+| 2008 | Web 2.0 シナジープラットフォーム |
+| 2016 | ブロックチェーン IoT ビッグデータ基盤 |
+| 2026 | AI エンジニア |
+
+ゲームに出てくる会社・ホスト・ツール・人物はすべて架空。「ハッキング」は、世界の中に仕込まれた手がかりを使って解くパズルで、現実の手口ではない。
+
+## 遊び方
+
+- コマンドを打つ。`help` で一覧が出る。端末の下のボタンはショートカット。
+- 全部読む。引き継ぎ資料、チャットログ、猫の誕生日がパスワードになる。
+- TRACE を見る。他人のマシンの中にいる間は上がり続け、100% で追跡完了、そのミッションをやり直し。
+- `bounce` で TRACE を下げ、`jam` でしばらく傍受メッセージを止める。
+- 全 6 ミッション、20 分くらい。エンディングは 4 つ。
+
+## 操作
+
+| キー | 動作 |
+| --- | --- |
+| `Enter` | コマンド実行 / 開始 / 次へ |
+| `Tab` | コマンド・ファイル・ホストの補完 |
+| `↑` `↓` | コマンド履歴 |
+| `1` – `4` | 年代を選ぶ (タイトル画面) |
+| `L` | 英語 / 日本語の切り替え (タイトル画面) |
+| 任意のキー / タップ | ブリーフィングを飛ばす、ミッション 3 でトラフィックを流す |
+
+スマホは画面をタップするとキーボードが出る。
+
+## ローカルで動かす
+
+Node.js 22 以上が要る。
+
+```sh
+npm ci
+npm run dev
+```
+
+URL に `?m=N` を付けるとミッション N (0–5) から始まる。
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run build` | 型チェックして `dist/` にビルド |
+| `npm run preview` | ビルド結果を配信 |
+| `npm test` | エンジンのテスト (Vitest) |
+| `npm run e2e` | 実キーボード入力で全編を通しプレイ、PC とスマホ (Playwright) |
+| `npm run lint` | oxlint |
+| `npm run hero` | `docs/hero.gif` を撮り直す (ffmpeg が要る) |
+
+## デプロイ
+
+`.github/workflows/pages.yml` が `main` への push ごとに lint・テスト・ビルドして、`dist/` を GitHub Pages に出す。最初に一度だけ Settings → Pages → Source を「GitHub Actions」にする。アセットのパスは相対 (`base: "./"`) なので、どのサブパスでも動く。
+
+## 技術スタック
+
+- [Vite](https://vite.dev/) 8、TypeScript 7
+- [PixiJS](https://pixijs.com/) 8 と [pixi-filters](https://github.com/pixijs/filters) (CRT、ブルーム、RGB ずれ、グリッチ)
+- [GSAP](https://gsap.com/) (トゥイーン)
+- Web Audio で効果音を合成 (音声ファイルなし)
+- [Vitest](https://vitest.dev/)、[Playwright](https://playwright.dev/)
+
+## ディレクトリ構成
+
+```text
+src/
+  game/     エンジン (描画なし): コマンド、フェーズ、タイマー、ミッション、年代パック
+  render/   PixiJS の描画: 端末、HUD、ネットワーク図、オーバーレイ、タイトル、ポストエフェクト
+  i18n/     UI とコマンドの文言。en.ts が原本、ja.ts は同じ形
+  audio/    合成した効果音
+  main.ts   エンジンのイベントを描画につなぎ、入力を処理する
+tests/      エンジンのテスト
+e2e/        ブラウザでの通しプレイ
+```
+
+エンジンはコマンドを受けて型付きのイベントを出すだけで、描画側はそれを聞くだけ。ミッションの骨格は `src/game/missions.ts`、年代ごとの文言 (製品、傍受メッセージ、エンディング) は `src/game/era.ts` にある。
+
+## 翻訳
+
+原本は英語。`src/i18n/ja.ts` は `src/i18n/en.ts` と同じ形にする。`src/game/era.ts` の年代パックも `en` と `ja` を持つ。キーがずれるとテストが落ちる。ネタは直訳せず、言語ごとに書き直している。
+
+## クレジット
+
+- フォント: [DotGothic16](https://fonts.google.com/specimen/DotGothic16) と [JetBrains Mono](https://www.jetbrains.com/lp/mono/)。どちらも SIL Open Font License で、Google Fonts から読み込む。
+- キャラクターの絵は任意で `src/assets/` に置く。プロンプトは [assets/PROMPTS.md](assets/PROMPTS.md)。無ければ ASCII アートで動く。
+- 設計メモと参考にしたゲーム・リポジトリ: [docs/research.md](docs/research.md)
+
+## ライセンス
+
+[MIT](LICENSE)。GSAP は独自の[ライセンス](https://gsap.com/standard-license/)で配布されている。

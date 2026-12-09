@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>HYPEBREAK</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23040705'/%3E%3Cpath d='M3 4l4 4-4 4' stroke='%2333ff66' stroke-width='2' fill='none'/%3E%3Crect x='8' y='11' width='5' height='2' fill='%2333ff66'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #040705; overflow: hidden; overscroll-behavior: none; }
+      #stage { position: fixed; inset: 0; touch-action: manipulation; }
+      #stage canvas { display: block; }
+      /* invisible but real input: receives IME composition and the phone keyboard */
+      #cmd {
+        position: fixed; left: 0; top: 0; width: 10px; height: 24px; padding: 0; border: 0; outline: 0;
+        background: transparent; color: transparent; caret-color: transparent; font-size: 16px; opacity: 0.01;
+      }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #1fae47; font: 14px ui-monospace, Menlo, monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="loading">booting…</div>
+    <div id="stage"></div>
+    <input id="cmd" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="command input" />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

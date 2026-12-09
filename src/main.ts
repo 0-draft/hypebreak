@@ -1,0 +1,310 @@
+import { gsap } from "gsap";
+import { Application, Container, Text } from "pixi.js";
+import { Sound } from "./audio/sfx";
+import { Game } from "./game/game";
+import { type EraId, ERAS, setEra } from "./game/era";
+import type { EndingId } from "./game/missions";
+import { locale, setLocale, T } from "./i18n";
+import { PostFx } from "./render/fx";
+import { Hud } from "./render/hud";
+import { BossBox, Button, Modal, QteBox, Stamp, Toasts } from "./render/overlays";
+import { TerminalView } from "./render/terminal";
+import { C, dot, mono } from "./render/theme";
+import { scramble, TitleScene } from "./render/title";
+
+const store = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem(`loe-${k}`);
+      return v == null ? d : (JSON.parse(v) as T);
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown): void {
+    try {
+      localStorage.setItem(`loe-${k}`, JSON.stringify(v));
+    } catch {
+      /* private mode etc. */
+    }
+  },
+};
+
+async function fontsReady(): Promise<void> {
+  const wait = Promise.all([document.fonts.load('16px "DotGothic16"'), document.fonts.load('16px "JetBrains Mono"')]);
+  await Promise.race([wait, new Promise((r) => setTimeout(r, 2500))]);
+}
+
+async function main(): Promise<void> {
+  await fontsReady();
+  const app = new Application();
+  await app.init({ resizeTo: window, background: C.bg, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio, 2) });
+  document.getElementById("stage")?.appendChild(app.canvas);
+  document.getElementById("loading")?.remove();
+
+  const input = document.getElementById("cmd") as HTMLInputElement;
+  const sound = new Sound(store.get("snd", true));
+  const game = new Game();
+  (window as unknown as { __loe: Game }).__loe = game;
+
+  /* ---------------- scene graph ---------------- */
+  const root = new Container();
+  app.stage.addChild(root);
+  const fx = new PostFx(root);
+  (window as unknown as { __fx: PostFx }).__fx = fx;
+
+  document.documentElement.lang = locale();
+  input.setAttribute("aria-label", locale() === "ja" ? "コマンド入力" : "command input");
+  // era and language are picked on the title screen; both rebuild the whole scene, so just reload
+  const pickEra = (e: EraId) => {
+    setEra(e);
+    location.reload();
+  };
+  const toggleLang = () => {
+    setLocale(locale() === "en" ? "ja" : "en");
+    location.reload();
+  };
+  const title = new TitleScene(app.renderer, () => begin(), pickEra, toggleLang);
+  const play = new Container();
+  play.visible = false;
+  root.addChild(title, play);
+
+  const header = new Container();
+  const mName = new Text({ text: "", style: dot(15, C.amber) });
+  const clock = new Text({ text: "", style: mono(12, C.g2) });
+  const snd = new Button(sound.on ? T().ui.sndOn : T().ui.sndOff, () => {
+    sound.unlock();
+    sound.on = !sound.on;
+    store.set("snd", sound.on);
+    snd.txt.text = sound.on ? T().ui.sndOn : T().ui.sndOff;
+    input.focus();
+  }, 11);
+  header.addChild(mName, clock, snd);
+  const term = new TerminalView();
+  const hud = new Hud();
+  const chips = new Container();
+  const qte = new QteBox();
+  const boss = new BossBox();
+  const toasts = new Toasts((id) => game.dismissToast(id));
+  const stamp = new Stamp();
+  const modal = new Modal((id) => {
+    game.modalAction(id);
+    input.focus();
+  });
+  play.addChild(header, term, hud, chips, qte, boss, toasts);
+  root.addChild(stamp, modal);
+
+  /* ---------------- layout ---------------- */
+  let L = { W: 0, H: 0, compact: false, tx: 0, ty: 0, tw: 0, th: 0 };
+  function layout(): void {
+    const W = app.screen.width;
+    const H = app.screen.height;
+    const compact = W < 820;
+    const headH = 36;
+    const chipH = 44;
+    const hudW = compact ? W : 300;
+    const hudH = compact ? 96 : H - headH;
+    const tx = 16;
+    const ty = compact ? headH + hudH + 8 : headH + 10;
+    const tw = (compact ? W : W - hudW) - 32;
+    const th = H - ty - chipH;
+    L = { W, H, compact, tx, ty, tw, th };
+    fx.resize(W, H);
+
+    mName.position.set(16, 9);
+    clock.position.set(W - 190, 11);
+    clock.visible = !compact;
+    snd.position.set(W - snd.width - 12, 6);
+
+    term.setFontSize(compact ? 13 : 14);
+    term.position.set(tx, ty);
+    term.resize(tw, th);
+    hud.position.set(compact ? 0 : W - hudW, headH);
+    hud.layout(hudW, hudH, compact);
+    chips.position.set(16, H - chipH + 8);
+    const qr = term.promptRect();
+    qte.position.set(tx, ty + qr.y - 108);
+    const bs = compact ? 120 : 210;
+    boss.layout(bs);
+    boss.position.set(tx + tw - bs, ty + 4);
+    toasts.position.set(compact ? 16 : tx + tw - Math.min(300, tw), compact ? H - chipH - 260 : ty);
+    modal.show(modal.visible ? { title: lastModal?.title ?? "", body: lastModal?.body ?? "", actions: modal.actions } : null, W, H);
+    title.layout(W, H);
+    placeInput();
+  }
+  function placeInput(): void {
+    const r = term.promptRect();
+    input.style.left = `${L.tx}px`;
+    input.style.top = `${L.ty + r.y}px`;
+    input.style.width = `${Math.max(10, L.tw)}px`;
+    input.style.height = `${r.h}px`;
+  }
+  app.renderer.on("resize", layout);
+  window.visualViewport?.addEventListener("resize", layout);
+
+  /* ---------------- game → view ---------------- */
+  let lastModal: { title: string; body: string } | null = null;
+  game.on("line", ({ id, line }) => term.add(id, line));
+  game.on("lineUpdate", ({ id, text }) => term.update(id, text));
+  game.on("clear", () => term.clear());
+  game.on("mission", ({ index, total, mission }) => {
+    void scramble(mName, `${mission.code} // ${mission.title}`, 600);
+    chips.removeChildren().forEach((c) => c.destroy({ children: true }));
+    let x = 0;
+    for (const c of mission.chips) {
+      const b = new Button(c, () => {
+        input.value = c;
+        term.setInput(c);
+        input.focus();
+      }, 12, C.g2);
+      b.x = x;
+      x += b.width + 6;
+      chips.addChild(b);
+    }
+    void index;
+    void total;
+  });
+  game.on("objectives", ({ items, justDone }) => hud.setObjectives(items, justDone));
+  game.on("heat", ({ value, label }) => hud.setHeat(value, label));
+  game.on("prompt", ({ text, password, enabled }) => {
+    term.setPrompt(text, password, enabled);
+    input.type = password ? "password" : "text";
+    placeInput();
+  });
+  game.on("toast", ({ id, toast, lifeMs }) => toasts.add(id, toast, lifeMs, L.compact ? L.W - 32 : 300));
+  game.on("toastClose", ({ id, ignored }) => toasts.close(id, ignored));
+  game.on("stamp", ({ text, ok }) => stamp.show(text, ok, L.W / 2, L.H / 2, L.compact ? 0.55 : 1));
+  game.on("shake", ({ power }) => fx.shake(power));
+  game.on("glitch", () => fx.burst(0.45));
+  game.on("net", ({ net, current }) => hud.net.load(net, current));
+  game.on("hop", ({ from, to }) => hud.net.hop(from, to));
+  game.on("qte", ({ qte: q }) => {
+    qte.show(q, L.tw);
+    if (q) input.focus();
+  });
+  game.on("boss", (b) => boss.set(b));
+  game.on("clock", ({ text }) => (clock.text = text));
+  game.on("tools", ({ coffee, dnd, dndOn }) => hud.setTools(coffee, dnd, dndOn));
+  game.on("sfx", (s) => sound.play(s));
+  game.on("modal", (m) => {
+    let body = m?.body ?? "";
+    const endings = game.content.endings;
+    if (m && game.lastEnding && game.phase === "over" && m.actions.some((a) => a.id === "again") && m.title === endings[game.lastEnding].title) {
+      const seen = new Set(store.get<EndingId[]>("ends", []));
+      seen.add(game.lastEnding);
+      store.set("ends", [...seen]);
+      const keys = Object.keys(endings) as EndingId[];
+      body += `\n${T().ui.endingsSeen(seen.size, keys.length, keys.map((k) => (seen.has(k) ? "■" : "□")).join(""))}`;
+    }
+    lastModal = m ? { title: m.title, body } : null;
+    modal.show(m ? { ...m, body } : null, L.W, L.H);
+  });
+
+  /* ---------------- input ---------------- */
+  let composeEnd = 0;
+  let hi = 0;
+  input.addEventListener("compositionend", () => (composeEnd = performance.now()));
+  input.addEventListener("input", () => term.setInput(input.value));
+  input.addEventListener("keydown", (e) => {
+    sound.unlock();
+    // never treat the Enter that confirms an IME conversion as "run command"
+    if (e.isComposing || e.keyCode === 229 || (e.key === "Enter" && performance.now() - composeEnd < 100)) return;
+    if (title.visible) {
+      if (e.key === "Enter") begin();
+      const n = Number(e.key);
+      if (n >= 1 && n <= ERAS.length) pickEra(ERAS[n - 1] as EraId);
+      if (e.key === "l" || e.key === "L") toggleLang();
+      return;
+    }
+    if (modal.visible) {
+      e.preventDefault();
+      const acts = modal.actions;
+      if (e.key === "Enter" && acts[0]) game.modalAction(acts[0].id);
+      if (acts.some((a) => a.id === "quit-yes") && (e.key === "y" || e.key === "n" || e.key === "N")) game.modalAction(e.key === "y" ? "quit-yes" : "quit-no");
+      return;
+    }
+    if (game.phase === "intro" || game.phase === "typerWait" || game.phase === "typer") {
+      e.preventDefault();
+      game.poke();
+      return;
+    }
+    if (e.key.length === 1 || e.key === "Backspace") sound.play("key");
+    if (e.key === "Enter") {
+      e.preventDefault();
+      game.submit(input.value);
+      input.value = "";
+      term.setInput("");
+      hi = game.history.length;
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      const r = game.complete(input.value);
+      input.value = r.value;
+      term.setInput(r.value);
+      if (r.candidates.length) game.out(r.candidates.join("   "), "dim");
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      hi = Math.max(0, Math.min(game.history.length, hi + (e.key === "ArrowUp" ? -1 : 1)));
+      input.value = game.history[hi] ?? "";
+      term.setInput(input.value);
+    }
+  });
+  // iOS only opens the keyboard when focus() runs synchronously inside the tap handler
+  app.canvas.addEventListener("pointerdown", () => {
+    sound.unlock();
+    if (!title.visible && (game.phase === "intro" || game.phase === "typerWait" || game.phase === "typer")) game.poke();
+    input.focus({ preventScroll: true });
+  });
+  app.canvas.addEventListener("wheel", (e) => term.scrollBy(e.deltaY), { passive: true });
+  // if focus wandered off the hidden input, take the keystroke anyway instead of dropping it
+  document.addEventListener("keydown", (e) => {
+    if (document.activeElement === input || e.metaKey || e.ctrlKey || e.altKey) return;
+    input.focus({ preventScroll: true });
+    e.preventDefault();
+    if (e.key.length === 1 && !title.visible && !modal.visible && (game.phase === "play" || game.phase === "password" || game.phase === "breach")) {
+      input.value += e.key;
+      term.setInput(input.value);
+      sound.play("key");
+    } else {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, keyCode: e.keyCode, bubbles: true, cancelable: true }));
+    }
+  });
+
+  /* ---------------- flow ---------------- */
+  let started = false;
+  function begin(): void {
+    if (started) return;
+    started = true;
+    sound.unlock();
+    sound.play("ok");
+    fx.burst(0.4);
+    gsap.to(title, {
+      alpha: 0,
+      duration: 0.45,
+      onComplete: () => {
+        title.visible = false;
+        play.visible = true;
+        const m = Number(new URLSearchParams(location.search).get("m")) || 0;
+        game.newGame(Math.max(0, Math.min(game.missions.length - 1, m)));
+        input.focus();
+      },
+    });
+  }
+
+  app.ticker.add((t) => {
+    const dt = Math.min(t.deltaMS, 250);
+    game.update(dt);
+    fx.update(dt, game.phase === "idle" ? 0 : game.heat);
+    if (title.visible) title.tick(dt);
+    else {
+      hud.tick(dt);
+      term.tick(dt);
+      qte.tick();
+    }
+  });
+
+  layout();
+  input.focus();
+  if (new URLSearchParams(location.search).has("m")) begin();
+}
+
+void main();

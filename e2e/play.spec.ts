@@ -1,0 +1,154 @@
+import { expect, type Page, test } from "@playwright/test";
+
+type G = { phase: string; index: number; fails: number; lastEnding: string | null; currentQte: { want: string } | null; objectivesDone: string[] };
+const game = (page: Page) => page.evaluate(() => {
+  const g = (window as unknown as { __loe?: G }).__loe;
+  if (!g) return { phase: "loading", index: -1, fails: 0, lastEnding: null, qte: null, done: [] as string[] };
+  return { phase: g.phase, index: g.index, fails: g.fails, lastEnding: g.lastEnding, qte: g.currentQte?.want ?? null, done: g.objectivesDone };
+});
+
+/** headless software-GL renders a few fps, so the briefing types slowly; any key skips it, like a player would */
+async function waitPhase(page: Page, phase: string) {
+  // the skip key can land just after the briefing ends; in M3 that key already starts the typer, which is fine
+  const ok = phase === "typerWait" ? ["typerWait", "typer"] : [phase];
+  await expect
+    .poll(
+      async () => {
+        const p = (await game(page)).phase;
+        if (p === "intro") await page.keyboard.press("Shift");
+        return ok.includes(p);
+      },
+      { timeout: 60_000, intervals: [400] },
+    )
+    .toBe(true);
+}
+async function run(page: Page, cmd: string, settle = 500) {
+  await page.keyboard.type(cmd);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(settle);
+}
+async function next(page: Page, from: number) {
+  await expect.poll(async () => (await game(page)).phase, { timeout: 30_000 }).toBe("over");
+  // the CLEAR modal appears after the stamp animation; keep pressing Enter until the next mission starts
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press("Enter");
+        return (await game(page)).index;
+      },
+      { timeout: 30_000, intervals: [500] },
+    )
+    .toBe(from + 1);
+}
+
+test("full playthrough with real keyboard input", async ({ page }) => {
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto("/");
+  await page.waitForSelector("canvas");
+  await page.keyboard.press("Enter");
+
+  await waitPhase(page, "play");
+  await run(page, "ls");
+  await run(page, "cat note_to_self.txt");
+  await run(page, "unlock 18days", 1800);
+  await next(page, 0);
+
+  await waitPhase(page, "play");
+  await run(page, "scan");
+  await run(page, "connect relay", 900);
+  await run(page, "connect gateway", 600);
+  await run(page, "SYNERGY", 900);
+  await next(page, 1);
+
+  await waitPhase(page, "play");
+  await run(page, "cd handover");
+  await run(page, "cat chat_export.txt");
+  await run(page, "open mochi.png");
+  await run(page, "cd ..");
+  await run(page, "connect legacy-01");
+  await run(page, "mochi2014", 800);
+  await run(page, "get vendor_invoice.txt", 2600);
+  await next(page, 2);
+
+  await waitPhase(page, "typerWait");
+  // mash keys until the CEO logs off (game time runs slow in headless, so loop on state, not a count)
+  for (let i = 0; i < 3000 && (await game(page)).phase !== "over"; i++) {
+    for (let k = 0; k < 5; k++) await page.keyboard.press("KeyA");
+    await page.waitForTimeout(60);
+  }
+  await next(page, 3);
+
+  await waitPhase(page, "play");
+  await run(page, "ps");
+  await run(page, "grep haruki product.log");
+  await run(page, "kill 666");
+  await next(page, 4);
+
+  await waitPhase(page, "play");
+  await run(page, "broadcast --all-hands", 200);
+  // answer each countermeasure as it pops up, until the ending shows
+  await expect
+    .poll(
+      async () => {
+        const s = await game(page);
+        if (s.qte) await run(page, s.qte, 100);
+        return s.lastEnding;
+      },
+      { timeout: 120_000, intervals: [300] },
+    )
+    .toBe("legend");
+  await page.screenshot({ path: "e2e/__shots__/ending.png" });
+  expect(errors).toEqual([]);
+});
+
+test("japanese IME confirm-Enter does not execute a command", async ({ page }) => {
+  await page.goto("/?m=0");
+  await waitPhase(page, "play");
+  const input = page.locator("#cmd");
+  await input.fill("ちょっと");
+  // keydown during composition (keyCode 229) must be ignored
+  await input.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true });
+  await expect(input).toHaveValue("ちょっと");
+});
+
+test("title: era picker and language toggle", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto("/");
+  await page.waitForSelector("canvas");
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: `e2e/__shots__/${info.project.name}-title-2026-en.png` });
+  await page.keyboard.press("1");
+  await page.waitForLoadState("load");
+  await page.waitForSelector("canvas");
+  await page.keyboard.press("l");
+  await page.waitForLoadState("load");
+  await page.waitForSelector("canvas");
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => [localStorage.getItem("loe-era"), localStorage.getItem("loe-locale"), document.documentElement.lang])).toEqual(["1999", "ja", "ja"]);
+  await page.screenshot({ path: `e2e/__shots__/${info.project.name}-title-1999-ja.png` });
+  expect(errors).toEqual([]);
+});
+
+test("screens render without page errors", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  for (const m of [1, 3, 5]) {
+    await page.goto(`/?m=${m}`);
+    await waitPhase(page, m === 3 ? "typerWait" : "play");
+    if (m === 3) {
+      for (let i = 0; i < 30; i++) {
+        await page.mouse.click(200, 400);
+        await page.waitForTimeout(60);
+      }
+    }
+    if (m === 5) {
+      await run(page, "broadcast --all-hands", 200);
+      await expect.poll(async () => (await game(page)).qte, { timeout: 10_000 }).not.toBeNull();
+    }
+    await page.screenshot({ path: `e2e/__shots__/${info.project.name}-m${m}.png` });
+  }
+  expect(errors).toEqual([]);
+});
