@@ -205,12 +205,30 @@ async function main(): Promise<void> {
   let composeEnd = 0;
   let hi = 0;
   input.addEventListener("compositionend", () => (composeEnd = performance.now()));
-  input.addEventListener("input", () => term.setInput(input.value));
+  const pokePhase = (): boolean => !title.visible && !modal.visible && (game.phase === "intro" || game.phase === "typerWait" || game.phase === "typer");
+  // in poke phases nothing is typed into the prompt, so drop whatever an IME composed
+  const dropComposed = (): void => {
+    if (!pokePhase() || !input.value) return;
+    input.value = "";
+    term.setInput("");
+  };
+  input.addEventListener("input", () => {
+    dropComposed();
+    term.setInput(input.value);
+  });
+  input.addEventListener("compositionend", () => setTimeout(dropComposed));
   input.addEventListener("keydown", (e) => {
     sound.unlock();
+    // any key drives these phases, IME on or off
+    if (pokePhase()) {
+      e.preventDefault();
+      game.poke();
+      return;
+    }
     // never treat the Enter that confirms an IME conversion as "run command"
     if (e.isComposing || e.keyCode === 229 || (e.key === "Enter" && performance.now() - composeEnd < 100)) return;
     if (title.visible) {
+      if (started) return;
       if (e.key === "Enter") begin();
       const n = Number(e.key);
       if (n >= 1 && n <= ERAS.length) pickEra(ERAS[n - 1] as EraId);
@@ -219,14 +237,12 @@ async function main(): Promise<void> {
     }
     if (modal.visible) {
       e.preventDefault();
+      if (e.repeat) return;
       const acts = modal.actions;
-      if (e.key === "Enter" && acts[0]) game.modalAction(acts[0].id);
+      // the quit prompt defaults to staying (that's what the capital N means)
+      const def = acts.find((a) => a.id === "quit-no") ?? acts[0];
+      if (e.key === "Enter" && def) game.modalAction(def.id);
       if (acts.some((a) => a.id === "quit-yes") && (e.key === "y" || e.key === "n" || e.key === "N")) game.modalAction(e.key === "y" ? "quit-yes" : "quit-no");
-      return;
-    }
-    if (game.phase === "intro" || game.phase === "typerWait" || game.phase === "typer") {
-      e.preventDefault();
-      game.poke();
       return;
     }
     if (e.key.length === 1 || e.key === "Backspace") sound.play("key");
@@ -299,7 +315,7 @@ async function main(): Promise<void> {
     else {
       hud.tick(dt);
       term.tick(dt);
-      qte.tick();
+      qte.tick(game.qteLeft);
     }
   });
 

@@ -113,6 +113,28 @@ test("japanese IME confirm-Enter does not execute a command", async ({ page }) =
   await expect(input).toHaveValue("ちょっと");
 });
 
+test("IME keystrokes still drive the cover-traffic typer", async ({ page }) => {
+  await page.goto("/?m=3");
+  await waitPhase(page, "typerWait");
+  const input = page.locator("#cmd");
+  for (let i = 0; i < 6; i++) await input.dispatchEvent("keydown", { key: "Process", keyCode: 229, isComposing: true });
+  await expect.poll(async () => (await game(page)).phase).toBe("typer");
+  const busy = () => page.evaluate(() => (window as unknown as { __loe: { run: { typer: { busy: number } | null } } }).__loe.run.typer?.busy ?? 0);
+  for (let i = 0; i < 6; i++) await input.dispatchEvent("keydown", { key: "Process", keyCode: 229, isComposing: true });
+  expect(await busy()).toBeGreaterThan(0);
+});
+
+test("Enter on the log-off prompt keeps you in", async ({ page }) => {
+  await page.goto("/?m=0");
+  await waitPhase(page, "play");
+  await run(page, "exit");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  const s = await game(page);
+  expect(s.lastEnding).toBeNull();
+  expect(s.phase).toBe("play");
+});
+
 test("title: era picker and language toggle", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));

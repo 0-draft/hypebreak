@@ -166,8 +166,6 @@ export class QteBox extends Container {
   private q = new Text({ text: "", style: mono(14, C.amber) });
   private want = new Text({ text: "", style: dot(28, C.g) });
   private bar = new Graphics();
-  private start = 0;
-  private ms = 1;
   private w = 400;
   constructor() {
     super();
@@ -186,13 +184,10 @@ export class QteBox extends Container {
     this.q.position.set(14, 10);
     this.want.position.set(14, 34);
     this.bg.clear().rect(0, 0, w, 96).fill({ color: 0x0a0c06, alpha: 0.96 }).stroke({ color: C.amber, width: 2 });
-    this.start = performance.now();
-    this.ms = q.ms;
     if (!reducedMotion) gsap.fromTo(this, { alpha: 0 }, { alpha: 1, duration: 0.15, repeat: 1, yoyo: false });
   }
-  tick(): void {
+  tick(p: number): void {
     if (!this.visible) return;
-    const p = Math.max(0, 1 - (performance.now() - this.start) / this.ms);
     this.bar.clear().rect(14, 80, (this.w - 28) * p, 4).fill(p < 0.3 ? C.red : C.amber);
   }
 }
