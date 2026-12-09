@@ -6,7 +6,7 @@
 
 ![HYPEBREAK: ネットワークを scan して gateway の署名を突破するところ](docs/hero.gif)
 
-**[▶ 今すぐ遊ぶ](https://kanywst.github.io/hypebreak/)** ── ブラウザで動く。PC でもスマホでも。既定は英語、タイトル画面で日本語に切り替えられる。
+**[▶ 今すぐ遊ぶ](https://0-draft.github.io/hypebreak/)** ── ブラウザで動く。PC でもスマホでも。既定は英語、タイトル画面で日本語に切り替えられる。
 
 ## これは何？
 
@@ -61,6 +61,7 @@ URL に `?m=N` を付けるとミッション N (0–5) から始まる。
 | `npm run preview` | ビルド結果を配信 |
 | `npm test` | エンジンのテスト (Vitest) |
 | `npm run e2e` | 実キーボード入力で全編を通しプレイ、PC とスマホ (Playwright) |
+| `E2E_BASE_URL=https://0-draft.github.io/hypebreak/ npm run e2e` | 同じ通しプレイを公開中のサイトに対して回す |
 | `npm run lint` | oxlint |
 | `npm run hero` | `docs/hero.gif` を撮り直す (ffmpeg が要る) |
 

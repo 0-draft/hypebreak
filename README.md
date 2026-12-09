@@ -6,7 +6,7 @@ Your company replaced you with this year's hype. Break back in and show everyone
 
 ![HYPEBREAK: scanning the network and breaching the gateway signature](docs/hero.gif)
 
-**[▶ Play now](https://kanywst.github.io/hypebreak/)** — runs in the browser, desktop or phone. English by default, Japanese on the title screen.
+**[▶ Play now](https://0-draft.github.io/hypebreak/)** — runs in the browser, desktop or phone. English by default, Japanese on the title screen.
 
 ## What is this?
 
@@ -61,6 +61,7 @@ npm run dev
 | `npm run preview` | serve the build |
 | `npm test` | engine tests (Vitest) |
 | `npm run e2e` | full playthroughs with real keyboard input, desktop and phone (Playwright) |
+| `E2E_BASE_URL=https://0-draft.github.io/hypebreak/ npm run e2e` | the same playthroughs against the live site |
 | `npm run lint` | oxlint |
 | `npm run hero` | re-record `docs/hero.gif` (needs ffmpeg) |
 
