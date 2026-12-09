@@ -243,3 +243,137 @@ describe("misc", () => {
     expect(g.mission.brief[0]).toContain("金曜");
   });
 });
+
+/** poke at private run state for edge cases */
+const runOf = (g: Game) => (g as unknown as { run: { heat: number } }).run;
+
+describe("review regressions", () => {
+  it("a fatal last breach guess counts one failure, not two", async () => {
+    const { g, modals, step } = setup(1);
+    g.submit("scan");
+    g.submit("connect relay");
+    await step(400);
+    g.submit("connect gateway");
+    for (const w of ["ROADMAP", "BACKLOG", "STANDUP"]) g.submit(w);
+    runOf(g).heat = 95;
+    g.submit("PIVOTED");
+    await step(1600);
+    expect(g.fails).toBe(1);
+    expect(modals.filter((m) => m === "TRACED")).toHaveLength(1);
+  });
+
+  it("you can't log off between the last objective and the clear", async () => {
+    const { g, modals, step } = setup(4);
+    g.submit("kill 666");
+    g.submit("exit");
+    if (modals.at(-1) === "Log off for the night?") g.modalAction("quit-yes");
+    await step(2500);
+    expect(g.lastEnding).toBeNull();
+    expect(modals.at(-1)).toBe("M4 CLEAR");
+  });
+
+  it("the world holds still under the quit prompt", async () => {
+    const { g, step } = setup(2);
+    const h = g.heat;
+    g.submit("exit");
+    g.submit("exit");
+    await step(20000);
+    expect(g.heat).toBe(h);
+    g.modalAction("quit-no");
+    await step(2000);
+    expect(g.heat).toBeGreaterThan(h);
+  });
+
+  it("nothing can trace you between the last objective and the clear", async () => {
+    const { g, modals, step } = setup(4);
+    g.submit("kill 666");
+    g.submit("kill 777");
+    await step(2500);
+    expect(g.fails).toBe(0);
+    expect(modals.at(-1)).toBe("M4 CLEAR");
+  });
+
+  it("a connect that lands after TRACED does nothing", async () => {
+    const { g, lines, step } = setup(1);
+    g.submit("scan");
+    runOf(g).heat = 99.99;
+    g.submit("connect relay");
+    await step(400);
+    expect(g.phase).toBe("over");
+    expect(lines.some((l) => l.startsWith("Welcome to relay"))).toBe(false);
+  });
+
+  it("typer starts a clean line on retry", async () => {
+    const { g, lines, step } = setup(3);
+    g.poke();
+    g.poke();
+    await step(26000);
+    expect(lines.length).toBeGreaterThan(0);
+    g.modalAction("retry");
+    g.poke();
+    g.poke();
+    const buf = (g as unknown as { lineBuf: string }).lineBuf;
+    expect(g.content.fakeTraffic.startsWith(buf)).toBe(true);
+  });
+
+  it("objectives need a real file", async () => {
+    const m0 = setup(0);
+    m0.g.submit("cat notes");
+    expect(m0.g.objectivesDone).not.toContain("read");
+    m0.g.submit("cat ./note_to_self.txt");
+    expect(m0.g.objectivesDone).toContain("read");
+    const m2 = setup(2);
+    m2.g.submit("cat handover");
+    expect(m2.g.objectivesDone).not.toContain("read");
+    m2.g.submit("connect legacy-01");
+    m2.g.submit("mochi2014");
+    m2.g.submit("get no_such_invoice.txt");
+    await m2.step(3000);
+    expect(m2.modals.at(-1)).not.toBe("M2 CLEAR");
+  });
+
+  it("paths: ./, /home/ghost and ls <dir>", () => {
+    const { g, lines } = setup(0);
+    g.submit("cat /home/ghost/note_to_self.txt");
+    expect(lines.at(-1)).not.toContain("no such file");
+    const m2 = setup(2);
+    m2.g.submit("ls handover");
+    expect(m2.lines.at(-1)).toContain("chat_export.txt");
+  });
+
+  it("an empty line backs out of the password prompt for free", () => {
+    const { g } = setup(2);
+    g.submit("connect legacy-01");
+    expect(g.phase).toBe("password");
+    const h = g.heat;
+    g.submit("");
+    expect(g.phase).toBe("play");
+    expect(g.heat).toBeLessThan(h + 1);
+  });
+
+  it("a command typed while busy runs once the line frees up", async () => {
+    const { g, step } = setup(1);
+    g.submit("scan");
+    g.submit("connect relay");
+    g.submit("connect gateway");
+    await step(600);
+    expect(g.phase).toBe("breach");
+  });
+
+  it("the QTE bar follows game time", async () => {
+    const { g, step } = setup(5);
+    g.submit("broadcast --all-hands");
+    for (let i = 0; i < 200 && !g.currentQte; i++) await step(50);
+    const a = g.qteLeft;
+    await step(1000);
+    expect(a).toBeGreaterThan(g.qteLeft);
+    expect(g.qteLeft).toBeGreaterThan(0);
+  });
+
+  it("CEO lines come from the mission's era", () => {
+    setEra("1999");
+    const { g } = setup(3);
+    setEra("2026");
+    expect(g.content.bossBad).toEqual(eraPack("en", "1999").bossBad);
+  });
+});

@@ -1,5 +1,5 @@
 import { locale, T } from "../i18n";
-import { era, eraPack } from "./era";
+import { era } from "./era";
 import { buildContent, type Content, type EndingId } from "./missions";
 import type { Dir, FsNode, HostDef, Line, LineStyle, Mission, MissionCtx, NetDef, Qte, Toast } from "./types";
 
@@ -77,6 +77,12 @@ interface Run {
   qte: (Qte & { resolve(ok: boolean): void; deadline: number }) | null;
   typer: { busy: number; end: number; nextLook: number; looking: boolean; codeI: number; lineId: number } | null;
   lastAlarm: number;
+  /** every objective done; waiting for clear() */
+  cleared: boolean;
+  /** the quit prompt is open: the world holds still */
+  paused: boolean;
+  /** one command typed while busy, run as soon as it frees up */
+  queued: string | null;
 }
 
 export const COMMANDS = [
@@ -134,6 +140,11 @@ export class Game extends Emitter {
   get currentQte(): Qte | null {
     return this.run?.qte ?? null;
   }
+  /** 1 → 0 over the open QTE's window, in game time */
+  get qteLeft(): number {
+    const q = this.run?.qte;
+    return q ? Math.max(0, Math.min(1, (q.deadline - this.time) / q.ms)) : 0;
+  }
 
   newGame(start = 0): void {
     this.fails = 0;
@@ -171,6 +182,9 @@ export class Game extends Emitter {
       qte: null,
       typer: null,
       lastAlarm: -1,
+      cleared: false,
+      paused: false,
+      queued: null,
     };
     this.logText = this.content.log(this.rng);
     const total = this.missions.length - 1;
@@ -207,9 +221,14 @@ export class Game extends Emitter {
       }
       return;
     }
+    if (r.cleared) return;
     if (this.phase === "password") return this.password(raw);
     if (this.phase === "breach") return this.breachTry(raw);
-    if (this.phase !== "play" || r.busy) return;
+    if (this.phase !== "play") return;
+    if (r.busy) {
+      if (raw.trim()) r.queued = raw;
+      return;
+    }
     this.exec(raw);
   }
 
@@ -235,10 +254,11 @@ export class Game extends Emitter {
         break;
       case "quit-yes":
         this.emit("modal", null);
-        this.finish("free");
+        if (this.phase !== "over") this.finish("free");
         break;
       case "quit-no":
         this.emit("modal", null);
+        if (this.run) this.run.paused = false;
         break;
       case "again":
         this.newGame(0);
@@ -272,13 +292,18 @@ export class Game extends Emitter {
       for (const t of due) t.fn();
     }
     const r = this.run;
-    if (!r || this.phase === "over" || this.phase === "idle") return;
+    if (!r || this.phase === "over" || this.phase === "idle" || r.paused) return;
+    if (r.queued != null && this.phase === "play" && !r.busy && !r.cleared) {
+      const q = r.queued;
+      r.queued = null;
+      this.exec(q);
+    }
     const dt = dtMs / 1000;
     if (this.phase === "typer") this.typerTick(dt);
     else if (this.phase === "play" || this.phase === "password" || this.phase === "breach") {
       // trace only really climbs while you're inside someone else's box
-      if (r.m.rate && !r.qte) this.heatAdd(r.m.rate * dt * (r.host === HOME ? 0.3 : 1), true);
-      if (r.m.toastRate && this.rng() < r.m.toastRate * dt) this.spawnToast();
+      if (r.m.rate && !r.qte && !r.cleared) this.heatAdd(r.m.rate * dt * (r.host === HOME ? 0.3 : 1), true);
+      if (r.m.toastRate && !r.cleared && this.rng() < r.m.toastRate * dt) this.spawnToast();
       const sec = Math.floor((this.time - r.t0) / 1000);
       this.emit("clock", { text: T().ui.elapsed(String(Math.floor(sec / 60)).padStart(2, "0"), String(sec % 60).padStart(2, "0")) });
     }
@@ -376,12 +401,16 @@ export class Game extends Emitter {
     if (objs.at(-1)?.[0] === id) for (const [i] of objs) r.done.add(i);
     this.sfx("ok");
     this.emitObjectives(objs.findIndex(([i]) => i === id));
-    if (objs.every(([i]) => r.done.has(i))) this.after(700, () => this.clear());
+    if (objs.every(([i]) => r.done.has(i))) {
+      r.cleared = true;
+      this.clearToasts();
+      this.after(700, () => this.clear());
+    }
   }
 
   private heatAdd(n: number, passive = false): void {
     const r = this.run;
-    if (this.phase === "over") return;
+    if (this.phase === "over" || r.cleared) return;
     r.heat = Math.max(0, Math.min(100, r.heat + n));
     if (!passive && n >= 10) {
       this.emit("shake", { power: Math.min(1, n / 30) });
@@ -425,8 +454,9 @@ export class Game extends Emitter {
     return d;
   }
   private readFile(path: string): FsNode | null {
-    const parts = path.replace(/^~\/?/, "").split("/").filter(Boolean);
-    let d: FsNode | undefined = path.startsWith("~") ? this.host().fs : this.dir();
+    const abs = path.startsWith("~") || path.startsWith("/");
+    const parts = path.replace(/^(~|\/home\/ghost)(\/|$)/, "").split("/").filter((p) => p && p !== ".");
+    let d: FsNode | undefined = abs ? this.host().fs : this.dir();
     for (const p of parts) {
       if (d == null || typeof d !== "object") return null;
       d = d[p];
@@ -446,6 +476,10 @@ export class Game extends Emitter {
         const n = Math.round(p * N);
         this.set(id, `${label} [${"█".repeat(n)}${"░".repeat(N - n)}] ${String(Math.round(p * 100)).padStart(3)}%`);
         if (this.rng() < 0.3) this.sfx("key");
+        if (this.phase === "over" || this.run !== r) {
+          r.busy = false;
+          return;
+        }
         if (p >= 1) {
           r.busy = false;
           res();
@@ -482,6 +516,10 @@ export class Game extends Emitter {
     const h = r.pwHost;
     const c = T().cmd;
     this.phase = "play";
+    if (!raw.trim()) {
+      this.out(c.breachAbort, "dim");
+      return this.prompt();
+    }
     this.out(`${c.pwPrompt(h)} ${"*".repeat(raw.length)}`, "dim");
     if (raw === r.hosts[h]?.password) {
       this.out(c.granted, "inv");
@@ -554,6 +592,7 @@ export class Game extends Emitter {
     this.out(c.likeness(like, b.answer.length), "amber");
     this.sfx("err");
     this.heatAdd(6);
+    if (this.phase === "over") return;
     if (r.breachLeft <= 0) {
       this.phase = "play";
       this.out(c.breachLocked, "err");
@@ -581,10 +620,20 @@ export class Game extends Emitter {
         break;
       case "ls": {
         const all = a.includes("-a");
-        const ks = Object.keys(cur).filter((k) => all || !k.startsWith("."));
+        const target = a.find((x) => !x.startsWith("-"));
+        const node = target ? this.readFile(target) : cur;
+        if (node == null) {
+          this.out(c.noFile(cmd, target ?? ""), "err");
+          break;
+        }
+        if (typeof node !== "object") {
+          this.out(target ?? "");
+          break;
+        }
+        const ks = Object.keys(node).filter((k) => all || !k.startsWith("."));
         if (!ks.length) this.out(c.lsEmpty, "dim");
-        else this.out(ks.map((k) => (typeof cur[k] === "object" ? `${k}/` : k)).join("   "));
-        if (!all && Object.keys(cur).some((k) => k.startsWith("."))) this.out(c.lsHidden, "dim");
+        else this.out(ks.map((k) => (typeof node[k] === "object" ? `${k}/` : k)).join("   "));
+        if (!all && Object.keys(node).some((k) => k.startsWith("."))) this.out(c.lsHidden, "dim");
         break;
       }
       case "cd": {
@@ -653,6 +702,8 @@ export class Game extends Emitter {
           r.cwd = [];
           this.prompt();
         } else {
+          r.paused = true;
+          this.clearToasts();
           this.emit("modal", {
             title: c.quitTitle,
             body: c.quitBody,
@@ -737,7 +788,9 @@ export class Game extends Emitter {
       case "vim":
       case "vi":
         this.out(c.vim, "err");
-        this.after(900, () => this.out(c.vimOut, "dim"));
+        this.after(900, () => {
+          if (this.phase !== "over") this.out(c.vimOut, "dim");
+        });
         this.heatAdd(3);
         break;
       case "sudo":
@@ -805,7 +858,7 @@ export class Game extends Emitter {
     this.after(350, () => {
       if (gen !== this.gen) return;
       r.busy = false;
-      this.sshTo(h);
+      if (this.phase !== "over") this.sshTo(h);
     });
   }
 
@@ -825,6 +878,7 @@ export class Game extends Emitter {
 
   private startTyper(): void {
     this.phase = "typer";
+    this.lineBuf = "";
     this.out(T().cmd.typerStart, "dim");
     this.run.typer = {
       busy: 0,
@@ -868,10 +922,10 @@ export class Game extends Emitter {
         if (gen !== this.gen || this.phase !== "typer") return;
         const pick = (xs: string[]) => xs[Math.floor(this.rng() * xs.length)] as string;
         if (t.busy < 40) {
-          this.out(pick(eraPack(locale()).bossBad), "err");
+          this.out(pick(this.content.bossBad), "err");
           this.heatAdd(26);
         } else {
-          this.out(pick(eraPack(locale()).bossOk), "amber");
+          this.out(pick(this.content.bossOk), "amber");
         }
         t.looking = false;
         t.nextLook = this.time + 1800 + this.rng() * 2000;
@@ -952,6 +1006,7 @@ export class Game extends Emitter {
   private clear(): void {
     if (this.phase === "over") return;
     this.phase = "over";
+    this.emit("modal", null);
     this.clearToasts();
     this.prompt();
     this.heats.push(Math.round(this.run.heat));
@@ -975,6 +1030,7 @@ export class Game extends Emitter {
   private fail(): void {
     if (this.phase === "over") return;
     this.phase = "over";
+    this.emit("modal", null);
     this.fails++;
     this.run.qte?.resolve(false);
     this.run.typer = null;
@@ -1009,6 +1065,7 @@ export class Game extends Emitter {
   /** emitted ending; the UI persists which endings were seen */
   lastEnding: EndingId | null = null;
   private finish(id: EndingId): void {
+    this.gen++;
     this.phase = "over";
     this.lastEnding = id;
     this.clearToasts();

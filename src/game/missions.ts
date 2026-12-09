@@ -20,6 +20,8 @@ export interface Content {
   qtes: Omit<Qte, "ms">[];
   endings: Record<EndingId, Ending>;
   fakeTraffic: string;
+  bossBad: string[];
+  bossOk: string[];
   ascii: { mochi: string; leaked: string };
   log(rng: () => number): string;
 }
@@ -93,7 +95,7 @@ export function buildContent(l: Locale, e: EraId): Content {
       failText: t("You fell asleep on the keyboard. The toolkit stays sealed.", "キーボードの上で寝落ちした。ツールキットは封印されたままだ。"),
       hook(ctx, c, a) {
         if (c === "ls") ctx.done("ls");
-        if (c === "cat" && /note/.test(a[0] ?? "")) ctx.done("read");
+        if (c === "cat" && /note/.test(a[0] ?? "") && typeof ctx.readFile(a[0] ?? "") === "string") ctx.done("read");
         if (c === "unlock") {
           if (a.join("").toLowerCase() === "18days") {
             void ctx.progress(t("unsealing toolkit", "ツールキット展開中"), 1200).then(() => {
@@ -274,10 +276,11 @@ export function buildContent(l: Locale, e: EraId): Content {
         }
       },
       hook(ctx, c, a) {
-        if ((c === "cat" || c === "open") && ctx.hostName() === "gateway" && (ctx.cwd().includes("handover") || /handover/.test(a[0] ?? ""))) {
+        const isFile = typeof ctx.readFile(a[0] ?? "") === "string";
+        if ((c === "cat" || c === "open") && isFile && ctx.hostName() === "gateway" && (ctx.cwd().includes("handover") || /handover/.test(a[0] ?? ""))) {
           ctx.done("read");
         }
-        if (c === "get" && ctx.hostName() === "legacy-01" && /invoice/.test(a[0] ?? "")) {
+        if (c === "get" && isFile && ctx.hostName() === "legacy-01" && /invoice/.test(a[0] ?? "")) {
           void ctx.progress("get vendor_invoice.txt", 1800).then(() => {
             ctx.out(t(`${P.cost} for one script. Now you're curious.`, `スクリプト 1 本に ${P.cost}。俄然、興味が湧いてきた。`), "amber");
             ctx.done("get");
@@ -486,6 +489,8 @@ export function buildContent(l: Locale, e: EraId): Content {
     qtes: P.qtes,
     endings,
     fakeTraffic: P.traffic,
+    bossBad: P.bossBad,
+    bossOk: P.bossOk,
     ascii: { mochi: ASCII_MOCHI, leaked: ASCII_LEAKED },
     log: (rng) => genLog(rng, ja, procName, P.phrase),
   };
