@@ -268,13 +268,7 @@ export class Game extends Emitter {
 
   complete(value: string): { value: string; candidates: string[] } {
     const parts = value.split(" ");
-    let pool: string[];
-    if (parts.length === 1) pool = COMMANDS;
-    else if (parts[0] === "ssh" || parts[0] === "connect") pool = this.visibleNodes();
-    else {
-      const d = this.dir();
-      pool = Object.keys(d).map((k) => (typeof d[k] === "object" ? `${k}/` : k));
-    }
+    const pool = this.pool(parts);
     const last = parts.at(-1) ?? "";
     const hits = pool.filter((p) => p.startsWith(last));
     if (hits.length === 1) {
@@ -282,6 +276,38 @@ export class Game extends Emitter {
       return { value: parts.join(" ") + (hits[0]?.endsWith("/") ? "" : " "), candidates: [] };
     }
     return { value, candidates: hits.length > 1 ? hits : [] };
+  }
+
+  /**
+   * Predictive input: `ghost` is the dim text shown after the caret (→ accepts it),
+   * `options` are whole-line candidates for the suggestion bar. History wins, like fish.
+   */
+  suggest(value: string): { ghost: string; options: string[] } {
+    if (!value.trim() || this.phase !== "play") return { ghost: "", options: [] };
+    const seen = new Set<string>();
+    const options: string[] = [];
+    const push = (o: string) => {
+      if (o !== value && o.startsWith(value) && !seen.has(o)) {
+        seen.add(o);
+        options.push(o);
+      }
+    };
+    for (let i = this.history.length - 1; i >= 0; i--) push(this.history[i] as string);
+    const fromHistory = options[0];
+    const parts = value.split(" ");
+    const last = parts.at(-1) ?? "";
+    const head = parts.slice(0, -1).join(" ");
+    const pool = this.pool(parts);
+    for (const p of pool.filter((x) => x.startsWith(last))) push(`${head ? `${head} ` : ""}${p}`);
+    const best = fromHistory ?? options[0] ?? "";
+    return { ghost: best.slice(value.length), options: options.slice(0, 8) };
+  }
+  private pool(parts: string[]): string[] {
+    if (parts.length === 1) return COMMANDS;
+    if (parts[0] === "ssh" || parts[0] === "connect") return this.visibleNodes();
+    if (parts[0] === "kill") return (this.host().procs ?? []).map((p) => String(p.pid));
+    const d = this.dir();
+    return Object.keys(d).map((k) => (typeof d[k] === "object" ? `${k}/` : k));
   }
 
   update(dtMs: number): void {

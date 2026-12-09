@@ -135,6 +135,34 @@ test("Enter on the log-off prompt keeps you in", async ({ page }) => {
   expect(s.phase).toBe("play");
 });
 
+test("predictive input: → accepts the ghost, the bar offers whole lines", async ({ page }) => {
+  await page.goto("./?m=0");
+  await waitPhase(page, "play");
+  const input = page.locator("#cmd");
+  await page.keyboard.type("unl");
+  await page.keyboard.press("ArrowRight");
+  await expect(input).toHaveValue("unlock");
+});
+
+test("drag over the output copies it", async ({ page, context }, info) => {
+  test.skip(info.project.name === "phone", "mouse selection is a desktop feature");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("./?m=0");
+  await waitPhase(page, "play");
+  await run(page, "whoami");
+  const box = await page.locator("canvas").boundingBox();
+  if (!box) throw new Error("no canvas");
+  // the output sits above the prompt on the left; sweep the lower part of it
+  const x = box.x + 40;
+  const bottom = await page.locator("#cmd").boundingBox();
+  if (!bottom) throw new Error("no input");
+  await page.mouse.move(x, bottom.y - 60);
+  await page.mouse.down();
+  await page.mouse.move(x + 200, bottom.y - 4, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("ghost (");
+});
+
 test("title: era picker and language toggle", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));

@@ -22,6 +22,7 @@ export const ja: Catalog = {
     on: (s) => `ON ${s}s`,
     stare: "👁 グラフを見ている……",
     endingsSeen: (n, total, boxes) => `エンディング ${n}/${total}  ${boxes}`,
+    copied: (n) => `${n} 行コピーした`,
   },
   cmd: {
     help: [

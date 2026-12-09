@@ -377,3 +377,26 @@ describe("review regressions", () => {
     expect(g.content.bossBad).toEqual(eraPack("en", "1999").bossBad);
   });
 });
+
+describe("predictive input", () => {
+  it("suggests commands, files, hosts and pids", async () => {
+    const { g, step } = setup(0);
+    expect(g.suggest("unl").ghost).toBe("ock");
+    expect(g.suggest("cat no").options).toContain("cat note_to_self.txt");
+    expect(g.suggest("").options).toEqual([]);
+    const m1 = setup(1);
+    m1.g.submit("scan");
+    expect(m1.g.suggest("connect re").ghost).toBe("lay");
+    const m4 = setup(4);
+    expect(m4.g.suggest("kill 6").options).toContain("kill 666");
+    await step(0);
+  });
+
+  it("history wins over the static pool, newest first", () => {
+    const { g } = setup(0);
+    g.submit("cat note_to_self.txt");
+    g.submit("cat .bash_history");
+    expect(g.suggest("cat ").options[0]).toBe("cat .bash_history");
+    expect(g.suggest("cat n").ghost).toBe("ote_to_self.txt");
+  });
+});

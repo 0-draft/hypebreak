@@ -1,5 +1,5 @@
 import { gsap } from "gsap";
-import { Application, Container, Text } from "pixi.js";
+import { Application, Container, Point, Text } from "pixi.js";
 import { Sound } from "./audio/sfx";
 import { Game } from "./game/game";
 import { type EraId, ERAS, setEra } from "./game/era";
@@ -150,18 +150,8 @@ async function main(): Promise<void> {
   game.on("clear", () => term.clear());
   game.on("mission", ({ index, total, mission }) => {
     void scramble(mName, `${mission.code} // ${mission.title}`, 600);
-    chips.removeChildren().forEach((c) => c.destroy({ children: true }));
-    let x = 0;
-    for (const c of mission.chips) {
-      const b = new Button(c, () => {
-        input.value = c;
-        term.setInput(c);
-        input.focus();
-      }, 12, C.g2);
-      b.x = x;
-      x += b.width + 6;
-      chips.addChild(b);
-    }
+    missionChips = mission.chips;
+    renderChips(missionChips, false);
     void index;
     void total;
   });
@@ -169,6 +159,7 @@ async function main(): Promise<void> {
   game.on("heat", ({ value, label }) => hud.setHeat(value, label));
   game.on("prompt", ({ text, password, enabled }) => {
     term.setPrompt(text, password, enabled);
+    refreshSuggest();
     input.type = password ? "password" : "text";
     placeInput();
   });
@@ -201,6 +192,104 @@ async function main(): Promise<void> {
     modal.show(m ? { ...m, body } : null, L.W, L.H);
   });
 
+  /* ---------------- chips / predictive bar ---------------- */
+  let missionChips: string[] = [];
+  let chipKey = "";
+  function renderChips(list: string[], predictive: boolean): void {
+    const key = `${predictive}|${list.join("\u0000")}`;
+    if (key === chipKey) return;
+    chipKey = key;
+    chips.removeChildren().forEach((c) => c.destroy({ children: true }));
+    let x = 0;
+    for (const c of list) {
+      const b = new Button(c, () => {
+        // missions chips are templates ("cat "); predictions are whole lines
+        setInputValue(c);
+        input.focus();
+      }, 12, predictive ? C.g : C.g2);
+      if (x + b.width > L.tw + 16 && x > 0) {
+        b.destroy({ children: true });
+        break;
+      }
+      b.x = x;
+      x += b.width + 6;
+      chips.addChild(b);
+    }
+  }
+  let ghost = "";
+  function refreshSuggest(): void {
+    const s = game.suggest(input.value);
+    ghost = s.ghost;
+    term.setGhost(ghost);
+    renderChips(s.options.length ? s.options : missionChips, s.options.length > 0);
+  }
+  function setInputValue(v: string): void {
+    input.value = v;
+    term.setInput(v);
+    refreshSuggest();
+  }
+
+  /* ---------------- copy (drag over the output) ---------------- */
+  const copiedLbl = new Text({ text: "", style: mono(12, C.amber) });
+  copiedLbl.alpha = 0;
+  play.addChild(copiedLbl);
+  async function copyText(text: string, lines: number): Promise<void> {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      input.focus({ preventScroll: true });
+    }
+    copiedLbl.text = T().ui.copied(lines);
+    copiedLbl.position.set(L.tx + L.tw - copiedLbl.width, L.ty + 2);
+    gsap.killTweensOf(copiedLbl);
+    gsap.fromTo(copiedLbl, { alpha: 1 }, { alpha: 0, delay: 1.1, duration: 0.4 });
+    sound.play("ok");
+  }
+  function copySelection(): void {
+    const text = term.selectionText();
+    void copyText(text, text ? text.split("\n").length : 0);
+  }
+  const toTerm = (e: PointerEvent): { x: number; y: number } => {
+    const p = new Point();
+    app.renderer.events.mapPositionToPoint(p, e.clientX, e.clientY);
+    return { x: p.x - L.tx, y: p.y - L.ty };
+  };
+  let drag: { from: number; x: number; y: number; moved: boolean } | null = null;
+  app.canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || title.visible || modal.visible) return;
+    const p = toTerm(e);
+    if (!term.inOutput(p.x, p.y)) return;
+    const i = term.lineAt(p.y);
+    drag = { from: i, x: e.clientX, y: e.clientY, moved: false };
+    if (e.detail >= 2 && i >= 0) {
+      // double-click grabs one line
+      term.select(i, i);
+      copySelection();
+      drag = null;
+    }
+  });
+  app.canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+    drag.moved = true;
+    term.select(drag.from, term.lineAt(toTerm(e).y));
+  });
+  window.addEventListener("pointerup", () => {
+    if (!drag) return;
+    if (drag.moved) copySelection();
+    else term.clearSelection();
+    drag = null;
+  });
+
   /* ---------------- input ---------------- */
   let composeEnd = 0;
   let hi = 0;
@@ -215,6 +304,7 @@ async function main(): Promise<void> {
   input.addEventListener("input", () => {
     dropComposed();
     term.setInput(input.value);
+    refreshSuggest();
   });
   input.addEventListener("compositionend", () => setTimeout(dropComposed));
   input.addEventListener("keydown", (e) => {
@@ -245,24 +335,35 @@ async function main(): Promise<void> {
       if (acts.some((a) => a.id === "quit-yes") && (e.key === "y" || e.key === "n" || e.key === "N")) game.modalAction(e.key === "y" ? "quit-yes" : "quit-no");
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && term.hasSelection && input.selectionStart === input.selectionEnd) {
+      e.preventDefault();
+      copySelection();
+      return;
+    }
+    if (e.key === "Escape" && term.hasSelection) {
+      term.clearSelection();
+      return;
+    }
     if (e.key.length === 1 || e.key === "Backspace") sound.play("key");
     if (e.key === "Enter") {
       e.preventDefault();
       game.submit(input.value);
-      input.value = "";
-      term.setInput("");
+      setInputValue("");
+      term.clearSelection();
       hi = game.history.length;
     } else if (e.key === "Tab") {
       e.preventDefault();
       const r = game.complete(input.value);
-      input.value = r.value;
-      term.setInput(r.value);
+      if (r.value === input.value && !r.candidates.length && ghost) setInputValue(input.value + ghost);
+      else setInputValue(r.value);
       if (r.candidates.length) game.out(r.candidates.join("   "), "dim");
+    } else if (e.key === "ArrowRight" && ghost && input.selectionStart === input.value.length) {
+      e.preventDefault();
+      setInputValue(input.value + ghost);
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       hi = Math.max(0, Math.min(game.history.length, hi + (e.key === "ArrowUp" ? -1 : 1)));
-      input.value = game.history[hi] ?? "";
-      term.setInput(input.value);
+      setInputValue(game.history[hi] ?? "");
     }
   });
   // iOS only opens the keyboard when focus() runs synchronously inside the tap handler

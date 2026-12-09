@@ -1,4 +1,4 @@
-import { Assets, Container, Graphics, Sprite, Text, type TextStyle, type Texture } from "pixi.js";
+import { Assets, CanvasTextMetrics, Container, Graphics, Sprite, Text, type TextStyle, type Texture } from "pixi.js";
 import type { Line, LineStyle } from "../game/types";
 import { ART_URLS, C, LINE_COLOR, mono } from "./theme";
 
@@ -65,6 +65,10 @@ export class TerminalView extends Container {
   private maskG = new Graphics();
   private styles: Record<LineStyle, TextStyle>;
   private promptText: Text;
+  private ghostText: Text;
+  private ghost = "";
+  private selG = new Graphics();
+  private sel: { a: number; b: number } | null = null;
   private ps1 = "";
   private input = "";
   private password = false;
@@ -79,10 +83,12 @@ export class TerminalView extends Container {
     super();
     this.fs = fontSize;
     this.styles = this.makeStyles(fontSize);
+    this.content.addChild(this.selG);
     this.addChild(this.content, this.maskG);
     this.content.mask = this.maskG;
     this.promptText = new Text({ text: "", style: mono(fontSize, C.g, { wordWrap: true, breakWords: true }) });
-    this.addChild(this.promptText);
+    this.ghostText = new Text({ text: "", style: mono(fontSize, C.g3) });
+    this.addChild(this.promptText, this.ghostText);
   }
 
   private makeStyles(fs: number): Record<LineStyle, TextStyle> {
@@ -103,6 +109,8 @@ export class TerminalView extends Container {
     for (const k of Object.keys(next) as LineStyle[]) Object.assign(this.styles[k], { fontSize: next[k].fontSize, lineHeight: next[k].lineHeight });
     this.promptText.style.fontSize = fs;
     this.promptText.style.lineHeight = Math.round(fs * 1.5);
+    this.ghostText.style.fontSize = fs;
+    this.ghostText.style.lineHeight = Math.round(fs * 1.5);
   }
 
   resize(w: number, h: number): void {
@@ -126,6 +134,7 @@ export class TerminalView extends Container {
       if (old) {
         this.byId.delete(old.id);
         old.view.destroy({ children: true });
+        if (this.sel) this.sel = this.sel.a > 0 ? { a: this.sel.a - 1, b: Math.max(0, this.sel.b - 1) } : null;
       }
     }
     this.scroll = 0;
@@ -143,6 +152,7 @@ export class TerminalView extends Container {
     for (const l of this.lines) l.view.destroy({ children: true });
     this.lines = [];
     this.byId.clear();
+    this.sel = null;
     this.scroll = 0;
     this.layout();
   }
@@ -152,6 +162,11 @@ export class TerminalView extends Container {
     this.password = password;
     this.enabled = enabled;
     this.renderPrompt();
+  }
+  /** dim predictive text drawn after the caret */
+  setGhost(g: string): void {
+    this.ghost = g;
+    this.renderPrompt(true);
   }
   setInput(v: string): void {
     this.input = v;
@@ -170,14 +185,70 @@ export class TerminalView extends Container {
     if (this.enabled) this.renderPrompt();
   }
 
-  private renderPrompt(): void {
+  private renderPrompt(force = false): void {
     const cursor = this.enabled && Math.floor(this.blink / 530) % 2 === 0 ? "█" : " ";
     const shown = this.password ? "*".repeat(this.input.length) : this.input;
     const t = this.enabled ? `${this.ps1} ${shown}${cursor}` : this.ps1 ? `${this.ps1}` : "";
-    if (this.promptText.text !== t) {
+    if (this.promptText.text !== t || force) {
       this.promptText.text = t;
       this.promptText.alpha = this.enabled ? 1 : 0.4;
       this.layout();
+    }
+  }
+  /** park the ghost right after the typed text (the cursor block sits on its first char, like fish) */
+  private placeGhost(): void {
+    const g = this.enabled && !this.password ? this.ghost : "";
+    this.ghostText.text = g;
+    if (!g) return;
+    const m = CanvasTextMetrics.measureText(`${this.ps1} ${this.input}`, this.promptText.style);
+    const lw = m.lineWidths.at(-1) ?? 0;
+    const lh = this.promptText.style.lineHeight || this.fs * 1.5;
+    this.ghostText.position.set(lw, this.promptText.y + (m.lines.length - 1) * lh);
+    // a ghost that would spill off the line is trimmed rather than wrapped
+    const room = Math.max(0, Math.floor((this.w - lw) / Math.max(1, CanvasTextMetrics.measureText("M", this.promptText.style).width)));
+    if (g.length > room) this.ghostText.text = `${g.slice(0, Math.max(0, room - 1))}…`;
+  }
+
+  /* ---------------- selection (copy) ---------------- */
+
+  /** index of the output line under a local y, clamped to the visible range */
+  lineAt(y: number): number {
+    if (!this.lines.length) return -1;
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const v = (this.lines[i] as { view: LineView }).view;
+      if (y >= v.y) return i;
+    }
+    return 0;
+  }
+  /** true if a local point is over the output area (not the prompt) */
+  inOutput(x: number, y: number): boolean {
+    return x >= -6 && x <= this.w + 6 && y >= 0 && y < this.h - this.promptH();
+  }
+  select(a: number, b: number): void {
+    this.sel = a < 0 ? null : { a: Math.min(a, b), b: Math.max(a, b) };
+    this.drawSel();
+  }
+  clearSelection(): void {
+    this.sel = null;
+    this.drawSel();
+  }
+  get hasSelection(): boolean {
+    return this.sel != null;
+  }
+  selectionText(): string {
+    if (!this.sel) return "";
+    return this.lines
+      .slice(this.sel.a, this.sel.b + 1)
+      .map((l) => l.view.txt.text)
+      .join("\n");
+  }
+  private drawSel(): void {
+    this.selG.clear();
+    if (!this.sel) return;
+    for (let i = this.sel.a; i <= this.sel.b; i++) {
+      const v = this.lines[i]?.view;
+      if (!v?.visible) continue;
+      this.selG.rect(-4, v.y + v.txt.y, this.w + 8, Math.max(v.txt.height, 4)).fill({ color: C.g, alpha: 0.18 });
     }
   }
 
@@ -201,5 +272,7 @@ export class TerminalView extends Container {
       v.y = y;
       v.visible = y + lh > 0 && y < this.h - ph;
     }
+    this.drawSel();
+    this.placeGhost();
   }
 }
