@@ -37,12 +37,15 @@ Every company, host, tool and person in the game is fictional. The "hacking" is 
 | --- | --- |
 | `Enter` | run the command / start / next |
 | `Tab` | complete commands, files and hosts |
+| `→` | accept the dim suggestion after the cursor |
 | `↑` `↓` | command history |
+| drag / double-click / triple-click | select output text (range / word / line) |
+| `⌘C` / `Ctrl+C` | copy the selected text |
 | `1` – `4` | pick the era (title screen) |
 | `L` | switch English / Japanese (title screen) |
 | any key / tap | skip a briefing, generate traffic in mission 3 |
 
-On a phone, tap the screen to open the keyboard.
+On a phone, tap the screen to open the keyboard. While you type, the row of buttons under the terminal turns into suggestions; tap one to fill it in.
 
 ## Run locally
 
