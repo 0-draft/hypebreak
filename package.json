@@ -20,12 +20,12 @@
     "pixi.js": "8.23.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "@playwright/test": "1.65.2",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   },
   "license": "MIT"
 }
