@@ -23,6 +23,10 @@ export const ja: Catalog = {
     stare: "👁 グラフを見ている……",
     endingsSeen: (n, total, boxes) => `エンディング ${n}/${total}  ${boxes}`,
     copied: (n) => `${n} 行コピーした`,
+    secretsSeen: (n, total) => `シークレット ${n}/${total}`,
+    stepsAway: (n) => `デベロッパーになるまであと ${n} ステップです。`,
+    afkTitle: "(1) TRACE はまだ動いている…",
+    comeBack: "戻ってきたな。TRACE はずっとここにいた。",
     copyHint: "⌘C / Ctrl+C でコピー",
   },
   cmd: {
@@ -43,6 +47,7 @@ export const ja: Catalog = {
       ["jam", "傍受を20秒ブロック"],
       ["clear", "画面を消す"],
     ],
+    helpMore: "(help に載っていないものもある。)",
     mission: (i, n) => `==== MISSION ${i}/${n} ====`,
     pressAny: "(何かキーを押すと始まる。スマホは画面を連打)",
     helpHint: "(help でコマンド一覧)",

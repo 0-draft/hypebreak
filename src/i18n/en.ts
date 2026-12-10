@@ -22,6 +22,10 @@ export const en = {
     stare: "👁 watching the graph……",
     endingsSeen: (n: number, total: number, boxes: string) => `Endings ${n}/${total}  ${boxes}`,
     copied: (n: number) => `copied ${n} line${n === 1 ? "" : "s"}`,
+    secretsSeen: (n: number, total: number) => `Secrets ${n}/${total}`,
+    stepsAway: (n: number) => `You are now ${n} step${n === 1 ? "" : "s"} away from being a developer.`,
+    afkTitle: "(1) TRACE is still running…",
+    comeBack: "you came back. the trace never left.",
     copyHint: "⌘C / Ctrl+C to copy",
   },
   cmd: {
@@ -42,6 +46,7 @@ export const en = {
       ["jam", "block intercepts for 20s"],
       ["clear", "clear screen"],
     ] as [string, string][],
+    helpMore: "(not everything is in help.)",
     mission: (i: number, n: number) => `==== MISSION ${i}/${n} ====`,
     pressAny: "(press any key to start. On a phone, keep tapping the screen)",
     helpHint: "(type help for commands)",

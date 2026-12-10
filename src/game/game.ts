@@ -1,5 +1,6 @@
 import { locale, T } from "../i18n";
-import { era } from "./era";
+import { EGG_IDS, type EggApi, type EggId, eggText, passwordEgg, tryEgg } from "./eggs";
+import { era, eraPack } from "./era";
 import { buildContent, type Content, type EndingId } from "./missions";
 import type { Dir, FsNode, HostDef, Line, LineStyle, Mission, MissionCtx, NetDef, Qte, Toast } from "./types";
 
@@ -34,6 +35,7 @@ export interface Events {
   clock: { text: string };
   tools: { coffee: number; dnd: number; dndOn: number };
   sfx: Sfx;
+  secret: { id: EggId; n: number; total: number };
 }
 type Handler<K extends keyof Events> = (p: Events[K]) => void;
 
@@ -83,6 +85,8 @@ interface Run {
   paused: boolean;
   /** one command typed while busy, run as soon as it frees up */
   queued: string | null;
+  /** the konami code was used this mission */
+  konami: boolean;
 }
 
 export const COMMANDS = [
@@ -147,6 +151,7 @@ export class Game extends Emitter {
   }
 
   newGame(start = 0): void {
+    this.tampered = false;
     this.fails = 0;
     this.heats = [];
     this.startedAt = this.time;
@@ -185,6 +190,7 @@ export class Game extends Emitter {
       cleared: false,
       paused: false,
       queued: null,
+      konami: false,
     };
     this.logText = this.content.log(this.rng);
     const total = this.missions.length - 1;
@@ -553,6 +559,7 @@ export class Game extends Emitter {
       this.sshTo(h);
     } else {
       r.pwFails++;
+      passwordEgg(this.eggApi(), raw);
       this.out(c.denied, "err");
       this.heatAdd(12);
       const hints = r.m.pwHints;
@@ -636,10 +643,12 @@ export class Game extends Emitter {
     this.history.push(line);
     const [cmd = "", ...a] = line.split(/\s+/);
     if (r.m.hook?.(this.ctx(), cmd, a)) return;
+    if (tryEgg(this.eggApi(), line, cmd, a)) return;
     const cur = this.dir();
     switch (cmd) {
       case "help":
         for (const [k, v] of c.help) this.out(`  ${k.padEnd(22)} ${v}`);
+        this.out(c.helpMore, "dim");
         break;
       case "clear":
         this.emit("clear", undefined);
@@ -822,6 +831,7 @@ export class Game extends Emitter {
       case "sudo":
         if (/^rm -rf \/\*?$/.test(a.join(" "))) {
           this.emit("glitch", undefined);
+          this.secret("rm-root");
           this.out(c.rmrfRoot, "err");
           this.heatAdd(30);
         } else {
@@ -831,6 +841,7 @@ export class Game extends Emitter {
         break;
       case "rm":
         if (a.join(" ").includes("node_modules")) {
+          this.secret("node-modules");
           this.out(c.rmNodeModules, "amber");
           this.heatAdd(-3);
         } else if (a.includes("-rf")) {
@@ -1088,6 +1099,59 @@ export class Game extends Emitter {
     return "alive";
   }
 
+  /** secrets found across all runs (the UI loads and saves this) */
+  found = new Set<EggId>();
+  /** the trace was edited from DevTools during this game */
+  tampered = false;
+  secret(id: EggId): void {
+    if (this.found.has(id)) return;
+    this.found.add(id);
+    this.emit("secret", { id, n: this.found.size, total: EGG_IDS.length });
+  }
+  /** ↑↑↓↓←→←→BA: once per mission */
+  konami(): void {
+    const r = this.run;
+    if (!r || this.phase !== "play" || r.cleared || r.konami) return;
+    r.konami = true;
+    this.secret("konami");
+    this.out(eggText(locale()).konami, "amber");
+    this.sfx("ok");
+    this.heatAdd(-30);
+  }
+  /** DevTools: ghost.trace(n) */
+  tamper(n: number): boolean {
+    const r = this.run;
+    if (!r || this.phase === "over" || this.phase === "idle" || !Number.isFinite(n)) return false;
+    this.tampered = true;
+    this.secret("memory-edit");
+    r.heat = Math.max(0, Math.min(99, n));
+    this.emitHeat();
+    this.emit("glitch", undefined);
+    return true;
+  }
+  private eggApi(): EggApi {
+    const gen = this.gen;
+    const pack = eraPack(locale(), era());
+    return {
+      out: (t, s) => this.out(t, s),
+      set: (id, t) => this.set(id, t),
+      heat: (n) => this.heatAdd(n),
+      glitch: () => this.emit("glitch", undefined),
+      shake: () => this.emit("shake", { power: 0.8 }),
+      sfx: (s) => this.sfx(s),
+      after: (ms, fn) => this.after(ms, () => {
+        if (gen === this.gen && this.phase !== "over") fn();
+      }),
+      find: (id) => this.secret(id),
+      rng: () => this.rng(),
+      era: era(),
+      locale: locale(),
+      host: this.run?.host ?? HOME,
+      product: pack.product,
+      phrase: pack.phrase,
+    };
+  }
+
   /** emitted ending; the UI persists which endings were seen */
   lastEnding: EndingId | null = null;
   private finish(id: EndingId): void {
@@ -1102,7 +1166,7 @@ export class Game extends Emitter {
     const c = T().cmd;
     this.emit("modal", {
       title: e.title,
-      body: `${e.text}\n\n${c.stats(Math.floor(total / 60), total % 60, this.fails, avg)}`,
+      body: `${e.text}\n\n${c.stats(Math.floor(total / 60), total % 60, this.fails, avg)}${this.tampered ? `\n${eggText(locale()).tampered}` : ""}`,
       actions: [{ label: c.again, id: "again" }],
     });
   }

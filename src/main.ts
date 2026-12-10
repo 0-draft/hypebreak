@@ -2,6 +2,7 @@ import { gsap } from "gsap";
 import { Application, Container, Point, Text } from "pixi.js";
 import { Sound } from "./audio/sfx";
 import { Game } from "./game/game";
+import { EGG_IDS, type EggId, eggText } from "./game/eggs";
 import { type EraId, ERAS, setEra } from "./game/era";
 import type { EndingId } from "./game/missions";
 import { locale, setLocale, T } from "./i18n";
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
   const sound = new Sound(store.get("snd", true));
   const game = new Game();
   (window as unknown as { __loe: Game }).__loe = game;
+  game.found = new Set(store.get<string[]>("secrets", []).filter((x): x is EggId => (EGG_IDS as readonly string[]).includes(x)));
 
   /* ---------------- scene graph ---------------- */
   const root = new Container();
@@ -187,6 +189,7 @@ async function main(): Promise<void> {
       store.set("ends", [...seen]);
       const keys = Object.keys(endings) as EndingId[];
       body += `\n${T().ui.endingsSeen(seen.size, keys.length, keys.map((k) => (seen.has(k) ? "■" : "□")).join(""))}`;
+      body += `\n${T().ui.secretsSeen(game.found.size, EGG_IDS.length)}`;
     }
     lastModal = m ? { title: m.title, body } : null;
     modal.show(m ? { ...m, body } : null, L.W, L.H);
@@ -230,6 +233,92 @@ async function main(): Promise<void> {
   }
 
   /* ---------------- copy (drag over the output) ---------------- */
+  /* ---------------- secrets ---------------- */
+  const secretLbl = new Text({ text: "", style: mono(13, C.amber) });
+  secretLbl.alpha = 0;
+  root.addChild(secretLbl);
+  function flashSecret(text: string): void {
+    secretLbl.text = text;
+    secretLbl.position.set(Math.round((L.W - secretLbl.width) / 2), 10);
+    gsap.killTweensOf(secretLbl);
+    gsap.fromTo(secretLbl, { alpha: 1 }, { alpha: 0, delay: 1.8, duration: 0.5 });
+  }
+  game.on("secret", ({ n, total }) => {
+    store.set("secrets", [...game.found]);
+    flashSecret(`★ ${eggText(locale()).secret(n, total)}`);
+    sound.play("ping");
+  });
+  // ↑↑↓↓←→←→BA
+  const KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+  let konamiAt = 0;
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      konamiAt = k === KONAMI[konamiAt] ? konamiAt + 1 : k === KONAMI[0] ? 1 : 0;
+      if (konamiAt === KONAMI.length) {
+        konamiAt = 0;
+        e.preventDefault();
+        setTimeout(() => {
+          setInputValue("");
+          game.konami();
+        });
+      }
+    },
+    true,
+  );
+  // seven taps on the logo, like the build number in Android settings
+  let taps = 0;
+  let tapAt = 0;
+  title.onLogo = () => {
+    const now = performance.now();
+    taps = now - tapAt > 2500 ? 1 : taps + 1;
+    tapAt = now;
+    if (taps >= 7) {
+      taps = 0;
+      game.secret("dev-mode");
+      flashSecret(eggText(locale()).devMode);
+    } else if (taps >= 4) flashSecret(T().ui.stepsAway(7 - taps));
+  };
+  // walk away from the tab mid-run
+  const baseTitle = document.title;
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    const live = !title.visible && game.phase !== "over" && game.phase !== "idle";
+    if (document.hidden) {
+      hiddenAt = performance.now();
+      if (live) document.title = T().ui.afkTitle;
+      return;
+    }
+    document.title = baseTitle;
+    if (live && performance.now() - hiddenAt > 20000) {
+      game.secret("afk");
+      game.out(T().ui.comeBack, "dim");
+    }
+  });
+  if (new URLSearchParams(location.search).has("debug")) {
+    game.secret("debug");
+    setTimeout(() => flashSecret(eggText(locale()).debug), 300);
+  }
+  // DevTools: a console banner and a small API. Using it is a secret; editing the trace is another.
+  const t0 = eggText(locale());
+  console.log("%cSTOP!", "color:#ff3355;font:bold 48px monospace");
+  console.log(
+    `%cThis is a browser feature intended for developers. If someone told you to paste something here to hack someone… wait. That's this whole game.\n\n${t0.devtools.join("\n")}`,
+    "color:#33ff66;font:13px monospace",
+  );
+  const devtools = (): void => game.secret("devtools");
+  (window as unknown as { ghost: Record<string, unknown> }).ghost = {
+    help: () => (devtools(), eggText(locale()).ghostHelp),
+    whoami: () => (devtools(), T().cmd.whoami),
+    hire: () => (devtools(), eggText(locale()).hire),
+    trace: (n: number) => (devtools(), game.tamper(Number(n)) ? `trace = ${game.heat}` : "not now."),
+    secrets: () => {
+      devtools();
+      return `${game.found.size}/${EGG_IDS.length}  ${EGG_IDS.map((id) => (game.found.has(id) ? "■" : "□")).join("")}`;
+    },
+  };
+
   const copiedLbl = new Text({ text: "", style: mono(12, C.amber) });
   copiedLbl.alpha = 0;
   play.addChild(copiedLbl);
@@ -358,6 +447,15 @@ async function main(): Promise<void> {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && term.hasSelection && input.selectionStart === input.selectionEnd) {
       e.preventDefault();
       copySelection();
+      return;
+    }
+    if (e.ctrlKey && !e.metaKey && (e.key === "c" || e.key === "l") && !term.hasSelection && game.phase === "play") {
+      e.preventDefault();
+      if (e.key === "l") game.submit("clear");
+      else {
+        game.out(`${input.value}^C`, "dim");
+        setInputValue("");
+      }
       return;
     }
     if (e.key === "Escape" && term.hasSelection) {

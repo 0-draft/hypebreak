@@ -118,6 +118,8 @@ export class TitleScene extends Container {
 
   private w = 0;
   private h = 0;
+  /** tapped the logo (seven taps make you a developer) */
+  onLogo: (() => void) | null = null;
 
   constructor(renderer: Renderer, onStart: () => void, onEra: (e: EraId) => void, onLang: () => void) {
     super();
@@ -139,6 +141,8 @@ export class TitleScene extends Container {
     lang.x = langLbl.x + langLbl.width + 8;
     this.picker.addChild(langLbl, lang);
     eraLbl.y = langLbl.y = 6;
+    this.logo.eventMode = "static";
+    this.logo.on("pointertap", () => this.onLogo?.());
     this.addChild(this.rain, this.panel, this.logo, this.sub, this.boot, this.picker, this.start, this.note);
     if (ART_URLS.title) {
       void Assets.load<Texture>(ART_URLS.title).then((tex) => {
