@@ -30,6 +30,7 @@ Every company, host, tool and person in the game is fictional. The "hacking" is 
 - Watch TRACE. It climbs while you're inside someone else's box. At 100% they have you, and you retry the mission.
 - `bounce` lowers TRACE, `jam` blocks intercepted messages for a while.
 - Six missions, about 20 minutes. Four endings.
+- Not everything is in `help`. Type what your fingers already know; the ending screen counts the secrets you found.
 
 ## Controls
 
@@ -41,6 +42,7 @@ Every company, host, tool and person in the game is fictional. The "hacking" is 
 | `↑` `↓` | command history |
 | drag / double-click / triple-click | select output text (range / word / line) |
 | `⌘C` / `Ctrl+C` | copy the selected text |
+| `Ctrl+C` / `Ctrl+L` | with nothing selected: cancel the line / clear the screen |
 | `1` – `4` | pick the era (title screen) |
 | `L` | switch English / Japanese (title screen) |
 | any key / tap | skip a briefing, generate traffic in mission 3 |
@@ -84,7 +86,7 @@ npm run dev
 
 ```text
 src/
-  game/     engine (no rendering): commands, phases, timers, missions, era packs
+  game/     engine (no rendering): commands, phases, timers, missions, era packs, hidden commands
   render/   PixiJS views: terminal, HUD, network map, overlays, title, post-processing
   i18n/     UI and command strings, en.ts is the source, ja.ts mirrors it
   audio/    synthesized sound effects
