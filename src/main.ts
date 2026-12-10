@@ -239,7 +239,11 @@ async function main(): Promise<void> {
   root.addChild(secretLbl);
   function flashSecret(text: string): void {
     secretLbl.text = text;
-    secretLbl.position.set(Math.round((L.W - secretLbl.width) / 2), 10);
+    // over the title it sits top-center; in play it hugs the terminal's top-right, clear of the header
+    secretLbl.style.wordWrap = true;
+    secretLbl.style.wordWrapWidth = Math.max(200, (title.visible ? L.W : L.tw) - 24);
+    if (title.visible) secretLbl.position.set(Math.round((L.W - secretLbl.width) / 2), 10);
+    else secretLbl.position.set(Math.round(L.tx + L.tw - secretLbl.width), L.ty + 2);
     gsap.killTweensOf(secretLbl);
     gsap.fromTo(secretLbl, { alpha: 1 }, { alpha: 0, delay: 1.8, duration: 0.5 });
   }
