@@ -1103,10 +1103,11 @@ export class Game extends Emitter {
   found = new Set<EggId>();
   /** the trace was edited from DevTools during this game */
   tampered = false;
-  secret(id: EggId): void {
-    if (this.found.has(id)) return;
+  secret(id: EggId): boolean {
+    if (this.found.has(id)) return false;
     this.found.add(id);
     this.emit("secret", { id, n: this.found.size, total: EGG_IDS.length });
+    return true;
   }
   /** ↑↑↓↓←→←→BA: once per mission */
   konami(): void {

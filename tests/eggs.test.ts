@@ -113,6 +113,15 @@ describe("secrets", () => {
     expect(g.found.has("xyzzy")).toBe(true);
   });
 
+  it("please lowers the trace only the first time", () => {
+    const { g } = setup();
+    g.tamper(50);
+    g.submit("please");
+    g.submit("please");
+    g.submit("please");
+    expect(g.heat).toBeCloseTo(49, 0);
+  });
+
   it("help hints that it isn't the whole story", () => {
     const { g, lines } = setup();
     g.submit("help");

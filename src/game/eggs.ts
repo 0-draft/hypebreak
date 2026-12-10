@@ -16,7 +16,8 @@ export interface EggApi {
   shake(): void;
   sfx(s: Sfx): void;
   after(ms: number, fn: () => void): void;
-  find(id: EggId): void;
+  /** true the first time this secret is found */
+  find(id: EggId): boolean;
   rng(): number;
   era: EraId;
   locale: Locale;
@@ -620,9 +621,9 @@ export function tryEgg(api: EggApi, line: string, cmd: string, a: string[]): boo
       }
       return false;
     case "please":
-      api.find("please");
       say(t.please, "amber");
-      api.heat(-1);
+      // works once; after that it's just manners
+      if (api.find("please")) api.heat(-1);
       return true;
     case "su":
       api.find("su");

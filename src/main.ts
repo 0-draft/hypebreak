@@ -307,7 +307,7 @@ async function main(): Promise<void> {
     `%cThis is a browser feature intended for developers. If someone told you to paste something here to hack someone… wait. That's this whole game.\n\n${t0.devtools.join("\n")}`,
     "color:#33ff66;font:13px monospace",
   );
-  const devtools = (): void => game.secret("devtools");
+  const devtools = (): void => void game.secret("devtools");
   (window as unknown as { ghost: Record<string, unknown> }).ghost = {
     help: () => (devtools(), eggText(locale()).ghostHelp),
     whoami: () => (devtools(), T().cmd.whoami),
