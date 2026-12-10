@@ -208,3 +208,40 @@ test("screens render without page errors", async ({ page }, info) => {
   }
   expect(errors).toEqual([]);
 });
+
+test("secrets: hidden commands, konami, DevTools and the saved count", async ({ page }) => {
+  await page.goto("./?m=0");
+  await waitPhase(page, "play");
+  const found = () => page.evaluate(() => [...(window as unknown as { __loe: { found: Set<string> } }).__loe.found]);
+  await run(page, "make love");
+  await run(page, ":wq");
+  expect(await found()).toEqual(expect.arrayContaining(["make-love", "vim-reflex"]));
+  for (const k of ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"]) await page.keyboard.press(k);
+  await page.waitForTimeout(200);
+  expect(await found()).toContain("konami");
+  await expect(page.locator("#cmd")).toHaveValue("");
+  const reply = await page.evaluate(() => (window as unknown as { ghost: { hire(): string } }).ghost.hire());
+  expect(reply).toContain("platform");
+  expect(await found()).toContain("devtools");
+  // survives a reload
+  await page.reload();
+  await page.waitForSelector("canvas");
+  await expect.poll(found).toEqual(expect.arrayContaining(["make-love", "vim-reflex", "konami", "devtools"]));
+});
+
+test("secrets outside the game: robots.txt, humans.txt, security.txt, 404 and view-source", async ({ page, request }) => {
+  for (const [path, want] of [
+    ["robots.txt", "Disallow: /truth"],
+    ["humans.txt", "Engineers: replaced"],
+    [".well-known/security.txt", "Contact: https://github.com/0-draft/hypebreak/issues"],
+    ["404.html", "The platform deleted this page"],
+  ]) {
+    const res = await request.get(`./${path}`);
+    expect(res.ok(), path).toBe(true);
+    expect(await res.text()).toContain(want);
+  }
+  const html = await (await request.get("./")).text();
+  expect(html).toContain("You opened view-source.");
+  await page.goto("./");
+  await page.waitForSelector("canvas");
+});

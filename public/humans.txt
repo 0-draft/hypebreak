@@ -1,0 +1,15 @@
+/* TEAM */
+Engineers: replaced
+Replaced by: this year's hype
+Still here: ghost (laid off by email, owed 18 days of paid leave)
+Code: kt (https://github.com/kanywst)
+
+/* THANKS */
+Everyone who stayed late so that Y2K would be boring.
+Whoever wrote left-pad. You did nothing wrong.
+The person who finally figured out it was DNS.
+
+/* SITE */
+Standards: HTML5, TypeScript, WebGL
+Components: Vite, PixiJS, GSAP
+Secrets: more than you think. type what your fingers already know.

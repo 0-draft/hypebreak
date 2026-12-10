@@ -1,0 +1,5 @@
+# Everything in HYPEBREAK is fictional: the company, the hosts, the hack.
+# If you found a real bug in the game itself, open an issue.
+Contact: https://github.com/0-draft/hypebreak/issues
+Expires: 2027-12-31T00:00:00Z
+Preferred-Languages: en, ja

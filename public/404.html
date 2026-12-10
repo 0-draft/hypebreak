@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>404 // HYPEBREAK</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #040705; color: #33ff66; font: 15px/1.6 ui-monospace, Menlo, monospace; }
+      main { max-width: 640px; padding: 12vh 24px; }
+      .dim { color: #1fae47; }
+      a { color: #ffb000; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p>ghost@hypebreak$ cat <span id="p">this-page</span></p>
+      <p>cat: no such file or directory</p>
+      <p class="dim">The platform deleted this page to cut costs. It reported the deletion as "Synergized!".</p>
+      <p class="dim">(it's always DNS. except this time. this time it's a 404.)</p>
+      <p>ghost@hypebreak$ <a href="/hypebreak/">cd ~</a></p>
+    </main>
+    <script>
+      document.getElementById("p").textContent = location.pathname.split("/").filter(Boolean).pop() || "this-page";
+    </script>
+  </body>
+</html>

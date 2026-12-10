@@ -1,0 +1,15 @@
+# HYPEBREAK robots.txt
+# The company replaced its engineers with a platform. The platform reads this file. Nobody else does.
+
+User-agent: *
+Allow: /
+
+# Rules for the AI that replaced us
+User-agent: the-ai
+Disallow: /harming/humans
+Disallow: /ignoring/human/orders
+Disallow: /pretending/to/be/an/engineer
+Disallow: /the/all-hands/screens
+
+User-agent: ceo
+Disallow: /truth
