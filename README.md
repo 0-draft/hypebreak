@@ -129,6 +129,7 @@ English is the source. `src/i18n/ja.ts` must have the same shape as `src/i18n/en
 
 - Fonts: [DotGothic16](https://fonts.google.com/specimen/DotGothic16) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/), both under the SIL Open Font License, loaded from Google Fonts.
 - Optional character art goes in `src/assets/`; prompts are in [assets/PROMPTS.md](assets/PROMPTS.md). Without it the game uses ASCII art.
+- People: bodies from Quaternius' [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter.html) (CC0 1.0), re-rigged and recoloured; sources in [public/3d/people/LICENSE.md](public/3d/people/LICENSE.md). Vehicles, levels and the room are modelled from code in `scripts/blender/`.
 - Design notes and the games and repos that informed it: [docs/research.md](docs/research.md).
 
 ## License

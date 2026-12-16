@@ -129,6 +129,7 @@ e2e/        ブラウザでの通しプレイ
 
 - フォント: [DotGothic16](https://fonts.google.com/specimen/DotGothic16) と [JetBrains Mono](https://www.jetbrains.com/lp/mono/)。どちらも SIL Open Font License で、Google Fonts から読み込む。
 - キャラクターの絵は任意で `src/assets/` に置く。プロンプトは [assets/PROMPTS.md](assets/PROMPTS.md)。無ければ ASCII アートで動く。
+- 人物: Quaternius の [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter.html) (CC0 1.0) の体を、リグを付け替えて色を変えて使っている。出典は [public/3d/people/LICENSE.md](public/3d/people/LICENSE.md)。車・レベル・部屋は `scripts/blender/` のコードでモデリングしている。
 - 設計メモと参考にしたゲーム・リポジトリ: [docs/research.md](docs/research.md)
 
 ## ライセンス
