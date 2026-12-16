@@ -269,6 +269,39 @@ test("screens render without page errors", async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test("every 3D chapter builds, shows its objective and runs without page errors", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "one pass is enough: the chapters are the same on a phone");
+  test.setTimeout(8 * 60_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const chapters = await page.goto("./").then(() =>
+    page.evaluate(() => {
+      const d = (window as unknown as { __director?: { has(id: string): boolean } }).__director;
+      return ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"].filter((c) => d?.has(c));
+    }),
+  );
+  for (const ch of chapters) {
+    await page.evaluate(() => localStorage.removeItem("loe-campaign"));
+    await page.goto(`./?ch=${ch}`);
+    // a chapter is up when the director is running it and the HUD has something to say: an objective or the shell
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const d = (window as unknown as { __director?: { active: boolean; resume(): void } }).__director;
+            d?.resume();
+            const obj = document.querySelector(".h3-obj")?.textContent ?? "";
+            return !!d?.active && (obj.length > 0 || !!document.querySelector(".h3-shell.on") || !!document.querySelector(".wz:not(.off)"));
+          }),
+        { timeout: 120_000, intervals: [1000] },
+      )
+      .toBe(true);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `e2e/__shots__/chapter-${ch}.png` });
+  }
+  expect(errors).toEqual([]);
+});
+
 test("secrets: hidden commands, konami, DevTools and the saved count", async ({ page }) => {
   await page.goto("./?m=0");
   await waitPhase(page, "play");
