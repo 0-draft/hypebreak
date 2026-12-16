@@ -31,6 +31,7 @@ Every company, host, tool and person in the game is fictional. The "hacking" is 
 - `bounce` lowers TRACE, `jam` blocks intercepted messages for a while.
 - Six missions, about 20 minutes. Four endings.
 - Not everything is in `help`. Type what your fingers already know; the ending screen counts the secrets you found.
+- The terminal sits on a desk in a baked 3D room. After mission 4 the night goes wrong and the game leaves the desk: chapters you walk, crawl and hide through in first person (see [docs/campaign.md](docs/campaign.md)).
 
 ## Controls
 
@@ -47,6 +48,19 @@ Every company, host, tool and person in the game is fictional. The "hacking" is 
 | `L` | switch English / Japanese (title screen) |
 | any key / tap | skip a briefing, generate traffic in mission 3 |
 
+In the 3D chapters:
+
+| Key | Action |
+| --- | --- |
+| click | capture the mouse to look around |
+| `W` `A` `S` `D` | move |
+| `←` `→` | turn without the mouse |
+| `C` | crouch / get down |
+| `Shift` | run |
+| `E` | use (doors, the car) |
+| `R` | restart from the last checkpoint |
+| `Esc` | pause: resume, restart, skip this part, speed, subtitles and other assists |
+
 On a phone, tap the screen to open the keyboard. While you type, the row of buttons under the terminal turns into suggestions; tap one to fill it in.
 
 ## Run locally
@@ -58,7 +72,7 @@ npm ci
 npm run dev
 ```
 
-`?m=N` in the URL jumps to mission N (0–5).
+`?m=N` in the URL jumps to mission N (0–5), `?ch=c1` (or `c2`, with `&cp=N` for a checkpoint) jumps into a 3D chapter, and `?classic` turns the 3D room off.
 
 | Command | What it does |
 | --- | --- |
@@ -69,6 +83,10 @@ npm run dev
 | `E2E_BASE_URL=https://0-draft.github.io/hypebreak/ npm run e2e` | the same playthroughs against the live site |
 | `npm run lint` | oxlint |
 | `npm run hero` | re-record `docs/hero.gif` (needs ffmpeg) |
+| `scripts/build-3d.sh` | model and bake the room for each era in Blender, write `public/3d/<era>/` |
+| `scripts/build-level.sh building` | model and bake a chapter level, write `public/3d/levels/<level>/` |
+
+The two Blender scripts need Blender 5 with a GPU for Cycles; the baked output is committed, so the game itself only needs Node.
 
 ## Deploy
 
@@ -79,6 +97,8 @@ npm run dev
 - [Vite](https://vite.dev/) 8 and TypeScript 7
 - [PixiJS](https://pixijs.com/) 8 with [pixi-filters](https://github.com/pixijs/filters) for the CRT, bloom, RGB split and glitch passes
 - [GSAP](https://gsap.com/) for tweens
+- [three.js](https://threejs.org/) with [postprocessing](https://github.com/pmndrs/postprocessing) for the 3D room and chapters, [Rapier](https://rapier.rs/) for collision and the character controller
+- [Blender](https://www.blender.org/) 5, scripted in Python: every model is built by code and baked with Cycles into an albedo atlas and a three-group lightmap, then packed with [glTF Transform](https://gltf-transform.dev/) (meshopt) and WebP
 - Web Audio for the synthesized sound effects (no audio files)
 - [Vitest](https://vitest.dev/) and [Playwright](https://playwright.dev/)
 
@@ -90,7 +110,11 @@ src/
   render/   PixiJS views: terminal, HUD, network map, overlays, title, post-processing
   i18n/     UI and command strings, en.ts is the source, ja.ts mirrors it
   audio/    synthesized sound effects
+  view3d/   the 3D room: baked materials, city, colour grade, diegetic screens
+  engine/   3D chapter engine: input, physics, first-person walker, HUD, synth audio, level loader, mannequins
+  campaign/ the chapters, their director (checkpoints, retry, skip, assists) and their text
   main.ts   wires engine events to views and handles input
+scripts/blender/  the Blender models and bakers
 tests/      engine tests
 e2e/        browser playthroughs
 ```

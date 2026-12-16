@@ -31,6 +31,7 @@
 - `bounce` で TRACE を下げ、`jam` でしばらく傍受メッセージを止める。
 - 全 6 ミッション、20 分くらい。エンディングは 4 つ。
 - `help` に載っていないコマンドもある。指が覚えているものを打ってみること。見つけたシークレットの数はエンディング画面に出る。
+- ターミナルは焼き込みライティングの 3D の部屋の机の上にある。ミッション 4 のあと夜がおかしくなり、ゲームは机を離れる。一人称で歩き、這い、隠れて進むチャプターになる ([docs/campaign.md](docs/campaign.md))。
 
 ## 操作
 
@@ -47,6 +48,19 @@
 | `L` | 英語 / 日本語の切り替え (タイトル画面) |
 | 任意のキー / タップ | ブリーフィングを飛ばす、ミッション 3 でトラフィックを流す |
 
+3D のチャプターでは:
+
+| キー | 動作 |
+| --- | --- |
+| クリック | マウスを捕まえて視点操作 |
+| `W` `A` `S` `D` | 移動 |
+| `←` `→` | マウスなしで向きを変える |
+| `C` | しゃがむ / 伏せる |
+| `Shift` | 走る |
+| `E` | 使う (ドア、車) |
+| `R` | 最後のチェックポイントからやり直す |
+| `Esc` | 一時停止: 再開、やり直し、この場面を飛ばす、速度、字幕などのアシスト |
+
 スマホは画面をタップするとキーボードが出る。入力中はターミナル下のボタン列が候補に変わるので、タップすると入力欄に入る。
 
 ## ローカルで動かす
@@ -58,7 +72,7 @@ npm ci
 npm run dev
 ```
 
-URL に `?m=N` を付けるとミッション N (0–5) から始まる。
+URL に `?m=N` を付けるとミッション N (0–5) から始まる。`?ch=c1` (`c2` なども。`&cp=N` でチェックポイント指定) で 3D のチャプターに直接入り、`?classic` で 3D の部屋を切る。
 
 | コマンド | 内容 |
 | --- | --- |
@@ -69,6 +83,10 @@ URL に `?m=N` を付けるとミッション N (0–5) から始まる。
 | `E2E_BASE_URL=https://0-draft.github.io/hypebreak/ npm run e2e` | 同じ通しプレイを公開中のサイトに対して回す |
 | `npm run lint` | oxlint |
 | `npm run hero` | `docs/hero.gif` を撮り直す (ffmpeg が要る) |
+| `scripts/build-3d.sh` | 年代ごとの部屋を Blender でモデリングして焼き、`public/3d/<era>/` に書き出す |
+| `scripts/build-level.sh building` | チャプターのレベルをモデリングして焼き、`public/3d/levels/<level>/` に書き出す |
+
+Blender のスクリプトは Blender 5 と Cycles 用の GPU が要る。焼いた結果はコミット済みなので、ゲーム自体は Node だけで動く。
 
 ## デプロイ
 
@@ -79,6 +97,8 @@ URL に `?m=N` を付けるとミッション N (0–5) から始まる。
 - [Vite](https://vite.dev/) 8、TypeScript 7
 - [PixiJS](https://pixijs.com/) 8 と [pixi-filters](https://github.com/pixijs/filters) (CRT、ブルーム、RGB ずれ、グリッチ)
 - [GSAP](https://gsap.com/) (トゥイーン)
+- [three.js](https://threejs.org/) と [postprocessing](https://github.com/pmndrs/postprocessing) (3D の部屋とチャプター)、[Rapier](https://rapier.rs/) (当たり判定とキャラクターコントローラ)
+- [Blender](https://www.blender.org/) 5 を Python で操作: モデルは全部コードで作り、Cycles でアルベドと 3 グループのライトマップに焼いて、[glTF Transform](https://gltf-transform.dev/) (meshopt) と WebP で詰める
 - Web Audio で効果音を合成 (音声ファイルなし)
 - [Vitest](https://vitest.dev/)、[Playwright](https://playwright.dev/)
 
@@ -90,7 +110,11 @@ src/
   render/   PixiJS の描画: 端末、HUD、ネットワーク図、オーバーレイ、タイトル、ポストエフェクト
   i18n/     UI とコマンドの文言。en.ts が原本、ja.ts は同じ形
   audio/    合成した効果音
+  view3d/   3D の部屋: 焼き込みマテリアル、街、カラーグレード、画面への描画
+  engine/   3D チャプターのエンジン: 入力、物理、一人称移動、HUD、合成音、レベル読み込み、マネキン
+  campaign/ チャプター本体と、その進行役 (チェックポイント、リトライ、スキップ、アシスト) と文言
   main.ts   エンジンのイベントを描画につなぎ、入力を処理する
+scripts/blender/  Blender のモデルとベイク
 tests/      エンジンのテスト
 e2e/        ブラウザでの通しプレイ
 ```
