@@ -498,7 +498,7 @@ export class World3D {
       const police = s > 0 ? new Color(1.6, 0.08, 0.06) : new Color(0.1, 0.25, 2.0);
       win.lerp(police.multiplyScalar(Math.abs(s)), this.alarm * 0.85);
     }
-    (uni(this.baked, "uWindow").value as Color).copy(win);
+    (uni(this.baked, "uWindow").value as Color).copy(win).multiplyScalar(this.windowBoost);
     const flicker = reduced() ? 1 : 0.94 + 0.06 * Math.sin(this.t * 31) * Math.sin(this.t * 7.3);
     (uni(this.baked, "uMonitor").value as Color).copy(this.phosphor).multiplyScalar(1.1 * this.monitorOn * flicker);
     (uni(this.baked, "uLamp").value as Color).setRGB(1, 0.62, 0.32).multiplyScalar(0.9 * this.lampOn);
@@ -609,11 +609,11 @@ export class World3D {
   }
 
   /** draw a frame; `uiDirty` uploads the UI canvas to the screens; `backdrop` = only a backdrop behind flat UI */
-  frame(dtMs: number, uiDirty: boolean, backdrop = false): void {
+  frame(dtMs: number, uiDirty: boolean, backdrop = false): boolean {
     if (this.soft) {
       // software GL: a frame can cost hundreds of ms, which starves the game loop sharing this thread
       this.skip += dtMs;
-      if (this.skip < (backdrop ? 1000 : 120)) return;
+      if (this.skip < (backdrop && !this.stage ? 1000 : 120)) return false;
       dtMs = this.skip;
       this.skip = 0;
     }
@@ -626,7 +626,11 @@ export class World3D {
     if (!st) this.updateCamera(dt);
     if (uiDirty) this.uiTex.needsUpdate = true;
     this.composer.render(dt);
+    return true;
   }
+
+  /** chapters that play in the room in the dark turn the city glow up so the floor stays readable */
+  windowBoost = 1;
 
   /** assist game speed (and hitstop): scales stage time, not the room's ambience */
   timeScale = 1;
@@ -661,6 +665,7 @@ export class World3D {
   setLamp(on: boolean): void {
     this.lampOn = on ? 1 : 0;
     this.applyLights(true);
+    for (const l of this.leds) if (nameOf(l) === "led_lampbulb") (l.material as MeshBasicMaterial).color.multiplyScalar(this.lampOn);
   }
 
   setMonitors(on: boolean): void {

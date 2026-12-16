@@ -5,15 +5,17 @@
 
 export type Button = "jump" | "crouch" | "interact" | "fire" | "aim" | "reload" | "sprint" | "brake" | "pause" | "skip";
 
-const DEFAULT_KEYS: Record<string, Button | "up" | "down" | "left" | "right"> = {
+type Dir = "up" | "down" | "left" | "right" | "turnL" | "turnR";
+const DEFAULT_KEYS: Record<string, Button | Dir> = {
   KeyW: "up",
   ArrowUp: "up",
   KeyS: "down",
   ArrowDown: "down",
   KeyA: "left",
-  ArrowLeft: "left",
+  // arrows turn instead of strafing, so the whole game can be played on a keyboard alone
+  ArrowLeft: "turnL",
   KeyD: "right",
-  ArrowRight: "right",
+  ArrowRight: "turnR",
   Space: "jump",
   KeyC: "crouch",
   ControlLeft: "crouch",
@@ -39,7 +41,7 @@ export class Input {
   readonly look = { x: 0, y: 0 };
   private held = new Set<Button>();
   private pressed = new Set<Button>();
-  private dirs = { up: false, down: false, left: false, right: false };
+  private dirs = { up: false, down: false, left: false, right: false, turnL: false, turnR: false };
   private touchMove = { x: 0, y: 0, active: false };
   enabled = false;
   sens = 0.0022;
@@ -48,6 +50,10 @@ export class Input {
   locked = false;
   touch = matchMedia("(pointer: coarse)").matches;
   private keys = { ...DEFAULT_KEYS };
+  /** the pointer has been captured at least once (so losing it means Esc, not "never clicked") */
+  wasLocked = false;
+  /** R restarts the checkpoint, except where it reloads a weapon */
+  reloadRestarts = true;
   private ui: HTMLElement | null = null;
   private padIndex: number | null = null;
 
@@ -103,6 +109,8 @@ export class Input {
   }
   /** call at the start of each frame: folds keys, touch and gamepad into `move` */
   poll(): void {
+    // keyboard turning: about 130°/s at 60 fps
+    this.look.x += ((this.dirs.turnR ? 1 : 0) - (this.dirs.turnL ? 1 : 0)) * 0.038;
     let x = (this.dirs.right ? 1 : 0) - (this.dirs.left ? 1 : 0);
     let y = (this.dirs.up ? 1 : 0) - (this.dirs.down ? 1 : 0);
     if (this.touchMove.active) {
@@ -154,7 +162,7 @@ export class Input {
   private clear(): void {
     this.held.clear();
     this.pressed.clear();
-    this.dirs = { up: false, down: false, left: false, right: false };
+    this.dirs = { up: false, down: false, left: false, right: false, turnL: false, turnR: false };
     this.move.x = this.move.y = 0;
   }
 
@@ -166,7 +174,7 @@ export class Input {
     e.preventDefault();
     e.stopPropagation();
     const on = e.type === "keydown";
-    if (a === "up" || a === "down" || a === "left" || a === "right") {
+    if (a === "up" || a === "down" || a === "left" || a === "right" || a === "turnL" || a === "turnR") {
       this.dirs[a] = on;
       return;
     }
