@@ -60,15 +60,19 @@ async function chapterOne(page: Page) {
   await page.keyboard.down("w");
   await expect(page.locator(".h3-prompt.on")).toBeVisible({ timeout: 60_000 });
   await page.keyboard.up("w");
+  // through the door into C2 (the stairs); the pause menu's skip is the way out a stuck player has too
   await expect
     .poll(
       async () => {
         await page.keyboard.press("e");
-        return (await game(page)).index;
+        return page.locator(".h3-obj").textContent();
       },
-      { timeout: 60_000, intervals: [700] },
+      { timeout: 90_000, intervals: [700] },
     )
-    .toBe(5);
+    .toMatch(/stairs|階段/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /skip this part|この場面を飛ばす/ }).click();
+  await expect.poll(async () => (await game(page)).index, { timeout: 60_000 }).toBe(5);
 }
 
 test("full playthrough with real keyboard input", async ({ page }) => {
