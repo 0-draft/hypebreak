@@ -44,6 +44,8 @@ export interface Ctx {
 export interface Chapter {
   readonly id: ChapterId;
   readonly grade: GradeId;
+  /** after this chapter the night goes back to the terminal (M5); the campaign picks up again on "carry on" */
+  readonly handover?: boolean;
   /** build the stage for `checkpoint`; scripts may keep running on `ctx` until it is no longer alive */
   start(ctx: Ctx, checkpoint: number): Promise<Stage>;
 }
@@ -71,8 +73,8 @@ export class Director {
   private phys: Physics | null = null;
   private paused = false;
   private failing = false;
-  /** called when the last chapter ends (or the player quits to the title) */
-  onExit: ((how: "end" | "quit") => void) | null = null;
+  /** called when the last chapter ends, a chapter hands the night to the terminal, or the player quits */
+  onExit: ((how: "end" | "quit" | "terminal") => void) | null = null;
   private factories: Partial<Record<ChapterId, Factory>> = {};
 
   constructor(
@@ -89,6 +91,7 @@ export class Director {
     }
     this.applyAssist();
     this.hud.onResume = () => this.resume();
+    this.hud.onPause = () => this.pause();
     document.addEventListener("pointerlockchange", () => {
       // Esc releases the pointer before any key event reaches us: that is the pause button on desktop
       if (this.active && !this.input.touch && !document.pointerLockElement && this.input.wasLocked) this.pause();
@@ -140,6 +143,12 @@ export class Director {
       this.phys = null;
     }
     this.world.grade.set(ch.grade, withCard ? 1.5 : 0);
+    // touch: use, crouch and jump unless the chapter asks for its own set
+    this.input.setTouchButtons([
+      { b: "interact", label: "E" },
+      { b: "crouch", label: "▼" },
+      { b: "jump", label: "▲" },
+    ]);
     const ctx = this.ctx(token);
     const stage = await ch.start(ctx, this.cp);
     if (token !== this.token) {
@@ -198,11 +207,12 @@ export class Director {
     const i = CHAPTERS.indexOf(this.chapter?.id ?? "c1");
     const nx = CHAPTERS[i + 1];
     this.token++;
+    if (this.chapter?.handover) return this.finish("terminal");
     if (!nx || !this.factories[nx]) return this.finish();
     await this.play(nx, 0);
   }
 
-  private finish(): void {
+  private finish(how: "end" | "terminal" = "end"): void {
     this.token++;
     this.active = false;
     this.chapter = null;
@@ -218,7 +228,7 @@ export class Director {
     } catch {
       /* ignore */
     }
-    this.onExit?.("end");
+    this.onExit?.(how);
   }
 
   restart(): void {
@@ -284,7 +294,9 @@ export class Director {
     this.paused = false;
     this.world.timeScale = this.assist.speed;
     this.hud.pause(null);
-    this.input.lock();
+    // the interview's shell keeps the keyboard; everything else wants the pointer back
+    if (this.hud.shellOn) this.hud.shellFocus();
+    else this.input.lock();
   }
 
   get isPaused(): boolean {

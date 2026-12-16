@@ -760,13 +760,23 @@ async function main(): Promise<void> {
       startChapters("c1");
       return true;
     };
-    director.onExit = () => {
+    director.onExit = (how) => {
+      // the end of the night (C8's credits): back to the title, fresh
+      if (how === "end" && director.memory.c8) {
+        location.href = location.pathname;
+        return;
+      }
       app.canvas.style.visibility = mode === "screen" ? "hidden" : "visible";
       layout();
       world?.setView("screen", 0);
       input.focus();
+      game.canContinue = director.has("c5");
       game.startMission(5);
     };
+    // after M5's ending, "carry on" picks the night up again in the 3D chapters
+    game.on("continue", () => {
+      if (director.has("c5")) startChapters("c5");
+    });
     // ?ch=c1 jumps straight into a chapter (development and the e2e suite)
     const ch = params.get("ch") as ChapterId | null;
     if (ch && CHAPTERS.includes(ch)) {
