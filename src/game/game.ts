@@ -36,6 +36,8 @@ export interface Events {
   tools: { coffee: number; dnd: number; dndOn: number };
   sfx: Sfx;
   secret: { id: EggId; n: number; total: number };
+  /** the player chose to go on past an ending into the 3D chapters */
+  continue: { ending: EndingId };
 }
 type Handler<K extends keyof Events> = (p: Events[K]) => void;
 
@@ -253,7 +255,15 @@ export class Game extends Emitter {
   modalAction(id: string): void {
     switch (id) {
       case "next":
+        if (this.interject?.(this.index + 1)) {
+          this.emit("modal", null);
+          break;
+        }
         this.startMission(this.index + 1);
+        break;
+      case "continue":
+        this.emit("modal", null);
+        if (this.lastEnding) this.emit("continue", { ending: this.lastEnding });
         break;
       case "retry":
         this.startMission(this.index);
@@ -1155,6 +1165,10 @@ export class Game extends Emitter {
 
   /** emitted ending; the UI persists which endings were seen */
   lastEnding: EndingId | null = null;
+  /** set by the shell: called before mission `next` starts; returning true hands the night to the 3D chapters */
+  interject: ((next: number) => boolean) | null = null;
+  /** set by the shell when the 3D chapters exist: endings then offer to carry on */
+  canContinue = false;
   private finish(id: EndingId): void {
     this.gen++;
     this.phase = "over";
@@ -1168,7 +1182,7 @@ export class Game extends Emitter {
     this.emit("modal", {
       title: e.title,
       body: `${e.text}\n\n${c.stats(Math.floor(total / 60), total % 60, this.fails, avg)}${this.tampered ? `\n${eggText(locale()).tampered}` : ""}`,
-      actions: [{ label: c.again, id: "again" }],
+      actions: id !== "free" && this.canContinue ? [{ label: c.carryOn, id: "continue" }, { label: c.again, id: "again" }] : [{ label: c.again, id: "again" }],
     });
   }
 }

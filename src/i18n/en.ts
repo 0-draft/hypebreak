@@ -125,6 +125,7 @@ export const en = {
     burnedTitle: "TRACED",
     retry: "↻ retry (Enter)",
     restart: "start over",
+    carryOn: "▶ it's 05:12. something is wrong",
     again: "↻ jack in again",
     stats: (m: number, s: number, fails: number, avg: number) =>
       `──────────────\ntotal play   ${m}m${s}s\ntraced       ${fails}\navg trace    ${avg}%`,

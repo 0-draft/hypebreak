@@ -126,6 +126,7 @@ export const ja: Catalog = {
     burnedTitle: "追跡された",
     retry: "↻ やり直す (Enter)",
     restart: "最初から",
+    carryOn: "▶ 05:12。何かがおかしい",
     again: "↻ もう一度侵入する",
     stats: (m, s, fails, avg) => `──────────────\n総プレイ時間 ${m}分${s}秒\n追跡された回数 ${fails}\n平均 TRACE    ${avg}%`,
     typerStart: "// ---- 偽装トラフィックを送出中 ----",
