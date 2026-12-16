@@ -12,7 +12,8 @@ import { BossBox, Button, Modal, QteBox, Stamp, Toasts } from "./render/overlays
 import { type Pos, TerminalView } from "./render/terminal";
 import { C, dot, mono } from "./render/theme";
 import { scramble, TitleScene } from "./render/title";
-import { type CanvasLayout, World3D, webgl2 } from "./view3d/world";
+import { type CanvasLayout, isSoftwareGL, World3D, webgl2 } from "./view3d/world";
+import { CHAPTERS, type ChapterId, Director } from "./campaign/director";
 
 const store = {
   get<T>(k: string, d: T): T {
@@ -39,9 +40,11 @@ async function fontsReady(): Promise<void> {
 
 async function main(): Promise<void> {
   await fontsReady();
+  // software rasterisers (headless CI, blocklisted GPUs) can't afford a 2× UI canvas on top of the room
+  const maxRes = isSoftwareGL() ? 1 : 2;
   const app = new Application();
   // the UI canvas is sized by layout(): the whole window (overlay) or the monitors' on-screen pixels (seated in 3D)
-  await app.init({ width: innerWidth, height: innerHeight, backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio, 2), autoStart: false });
+  await app.init({ width: innerWidth, height: innerHeight, backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio, maxRes), autoStart: false });
   const stage = document.getElementById("stage") as HTMLElement;
   stage.appendChild(app.canvas);
   app.canvas.id = "ui";
@@ -63,6 +66,11 @@ async function main(): Promise<void> {
   const sound = new Sound(store.get("snd", true));
   const game = new Game();
   (window as unknown as { __loe: Game }).__loe = game;
+  // the 3D chapters (from 03:47 on). ?classic keeps the original terminal-only night
+  const director = world && !params.has("classic") ? new Director(world, () => sound.context, () => sound.on) : null;
+  director?.register("c1", async () => (await import("./campaign/c1-sniper")).c1);
+  const inChapter = (): boolean => !!director?.active;
+  (window as unknown as { __director: Director | null }).__director = director;
   game.found = new Set(store.get<string[]>("secrets", []).filter((x): x is EggId => (EGG_IDS as readonly string[]).includes(x)));
 
   /* ---------------- scene graph ---------------- */
@@ -126,13 +134,13 @@ async function main(): Promise<void> {
     if (!world?.loaded || title.visible || !seated) return "overlay";
     const fit = world.fitScreens(innerWidth, innerHeight);
     // below this the terminal gets too few rows on the monitor; play flat over the room instead
-    if (!fit || fit.main.h < 380 || fit.main.w < 600) return "overlay";
+    if (!fit || fit.main.h < 360 || fit.main.w < 520) return "overlay";
     return "screen";
   }
   function setMode(m: "overlay" | "screen"): void {
     if (m === mode) return;
     mode = m;
-    app.canvas.style.visibility = m === "screen" ? "hidden" : "visible";
+    app.canvas.style.visibility = m === "screen" || inChapter() ? "hidden" : "visible";
     fx.setDiegetic(m === "screen");
     const ev = app.renderer.events;
     if (m === "screen" && world) {
@@ -152,12 +160,12 @@ async function main(): Promise<void> {
   const mapPlain = app.renderer.events.mapPositionToPoint.bind(app.renderer.events);
 
   function layout(): void {
-    const res = Math.min(devicePixelRatio, 2);
+    const res = Math.min(devicePixelRatio, maxRes);
     world?.resize(innerWidth, innerHeight);
     setMode(pickMode());
     let W: number;
     let H: number;
-    let hudBox: { x: number; y: number; w: number; h: number } | null = null;
+    let hudBox: { x: number; y: number; w: number; h: number; compact: boolean } | null = null;
     if (mode === "screen" && world) {
       const fit = world.fitScreens(innerWidth, innerHeight);
       if (!fit) return;
@@ -165,9 +173,12 @@ async function main(): Promise<void> {
       H = Math.round(fit.main.h);
       // the side monitor shows the HUD; keep its aspect, at its own on-screen size
       const side = fit.side ?? { w: 300, h: H };
-      const sh = Math.round(side.h);
-      const sw = Math.round(side.w * (side.h / sh));
-      hudBox = { x: W + 8, y: 0, w: Math.max(220, sw), h: sh };
+      // a small landscape side screen (the 1999 CRT) gets the compact HUD, drawn 1.5× and shrunk onto the glass
+      const wide = side.w > side.h;
+      const k = wide ? 1.5 : 1;
+      const sh = Math.round(side.h * k);
+      const sw = Math.round(side.w * k);
+      hudBox = { x: W + 8, y: 0, w: Math.max(220, sw), h: sh, compact: wide };
       const cw = W + 8 + hudBox.w;
       const ch = Math.max(H, sh);
       app.renderer.resize(cw, ch, res);
@@ -201,7 +212,7 @@ async function main(): Promise<void> {
     term.resize(tw, th);
     if (hudBox) {
       hud.position.set(hudBox.x, 8);
-      hud.layout(hudBox.w, hudBox.h - 8, false);
+      hud.layout(hudBox.w, hudBox.h - 8, hudBox.compact);
     } else {
       hud.position.set(compact ? 0 : W - hudW, headH);
       hud.layout(hudW, hudH, compact);
@@ -524,7 +535,7 @@ async function main(): Promise<void> {
   };
   // mousedown, not pointerdown: only mouse events carry the click count in `detail`
   stage.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || title.visible || modal.visible) return;
+    if (e.button !== 0 || title.visible || modal.visible || inChapter()) return;
     const p = toTerm(e);
     if (!term.inOutput(p.x, p.y)) return;
     const at = term.posAt(p.x, p.y);
@@ -577,6 +588,7 @@ async function main(): Promise<void> {
   input.addEventListener("compositionend", () => setTimeout(dropComposed));
   input.addEventListener("keydown", (e) => {
     sound.unlock();
+    if (inChapter()) return;
     // any key drives these phases, IME on or off
     if (pokePhase()) {
       e.preventDefault();
@@ -646,6 +658,7 @@ async function main(): Promise<void> {
   // iOS only opens the keyboard when focus() runs synchronously inside the tap handler
   stage.addEventListener("pointerdown", (e) => {
     sound.unlock();
+    if (inChapter()) return;
     if (mode === "screen" && world && e.button === 0) {
       const h = world.pick(e.clientX, e.clientY, canvasLayout);
       if (h?.kind === "object") prop(h.name);
@@ -655,7 +668,7 @@ async function main(): Promise<void> {
     input.focus({ preventScroll: true });
   });
   stage.addEventListener("wheel", (e) => term.scrollBy(e.deltaY), { passive: true });
-  addEventListener("pointermove", (e) => world?.look((e.clientX / innerWidth) * 2 - 1, -((e.clientY / innerHeight) * 2 - 1)));
+  addEventListener("pointermove", (e) => !inChapter() && world?.look((e.clientX / innerWidth) * 2 - 1, -((e.clientY / innerHeight) * 2 - 1)));
   /** clicking things in the room */
   function prop(name: string): void {
     if (!world) return;
@@ -676,7 +689,7 @@ async function main(): Promise<void> {
   addEventListener(
     "keydown",
     (e) => {
-      if (!world || mode !== "screen") return;
+      if (!world || mode !== "screen" || inChapter()) return;
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
         e.stopPropagation();
@@ -692,6 +705,7 @@ async function main(): Promise<void> {
   );
   // if focus wandered off the hidden input, take the keystroke anyway instead of dropping it
   document.addEventListener("keydown", (e) => {
+    if (inChapter()) return;
     if (document.activeElement === input || e.metaKey || e.ctrlKey || e.altKey) return;
     input.focus({ preventScroll: true });
     e.preventDefault();
@@ -731,6 +745,42 @@ async function main(): Promise<void> {
       },
     });
   }
+  /* ---------------- the 3D chapters ---------------- */
+  function startChapters(id: ChapterId, cp = 0): void {
+    if (!director) return;
+    input.blur();
+    app.canvas.style.visibility = "hidden";
+    void director.play(id, cp);
+  }
+  if (director) {
+    // after M4 the night stops being a terminal game; M5 is played later, from the tower
+    game.interject = (next) => {
+      if (next !== 5 || !world?.loaded || !director.has("c1")) return false;
+      startChapters("c1");
+      return true;
+    };
+    director.onExit = () => {
+      app.canvas.style.visibility = mode === "screen" ? "hidden" : "visible";
+      layout();
+      world?.setView("screen", 0);
+      input.focus();
+      game.startMission(5);
+    };
+    // ?ch=c1 jumps straight into a chapter (development and the e2e suite)
+    const ch = params.get("ch") as ChapterId | null;
+    if (ch && CHAPTERS.includes(ch)) {
+      void world?.ready.then(() => {
+        title.visible = false;
+        play.visible = true;
+        seated = true;
+        started = true;
+        layout();
+        world?.setView("screen", 0);
+        game.newGame(4);
+        startChapters(ch, Number(params.get("cp")) || 0);
+      });
+    }
+  }
   // the room may finish loading mid-mission: sit down then
   world?.ready
     .then(() => {
@@ -739,7 +789,8 @@ async function main(): Promise<void> {
         return;
       }
       world?.setView("room", 0);
-      world?.setView("screen", 1.6);
+      // ?m jumps straight into a mission: no fly-in there either
+      world?.setView("screen", params.has("m") ? 0 : 1.6);
     })
     .catch(() => {
       /* handled where the room falls back to flat */
@@ -762,10 +813,12 @@ async function main(): Promise<void> {
     }
     app.ticker.update(now);
     app.render();
+    director?.tick(raw);
     if (world) {
       if (seated && game.phase !== "idle" && game.phase !== "over") world.advanceClock(dt / 4000);
       // on weak GPUs the monitors refresh at half rate
-      world.frame(raw, mode === "screen" && (!world.isLow || frameN % 2 === 0));
+      // input is consumed only by frames that actually ran the stage (software GL skips some)
+      if (world.frame(raw, mode === "screen" && (!world.isLow || frameN % 2 === 0), mode !== "screen")) director?.endFrame();
       if (mode === "screen" && frameN % 15 === 0) placeInput();
     }
     frameN++;

@@ -15,6 +15,7 @@
     "hero": "bash scripts/hero.sh"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
     "gsap": "3.15.1",
     "pixi-filters": "6.1.5",
     "pixi.js": "8.23.0",

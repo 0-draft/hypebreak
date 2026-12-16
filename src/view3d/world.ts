@@ -26,6 +26,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { EraId } from "../game/era";
 import { buildCity, type City } from "./city";
+import type { Stage } from "../engine/stage";
+import { GradeEffect } from "./grade";
 import { bakedMaterial, screenMaterial, uni } from "./materials";
 
 /** Physical display sizes (m) per era, mirrored from scripts/blender/room.py SCREENS. */
@@ -68,8 +70,12 @@ interface Pose {
 export class World3D {
   readonly renderer: WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
-  private scene = new Scene();
-  private camera = new PerspectiveCamera(48, 1, 0.02, 4000);
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(48, 1, 0.02, 4000);
+  private renderPass: RenderPass;
+  private effectPass: EffectPass;
+  readonly grade = new GradeEffect();
+  private stage: Stage | null = null;
   private composer: EffectComposer;
   private bloom: BloomEffect;
   private chroma: ChromaticAberrationEffect;
@@ -116,6 +122,7 @@ export class World3D {
   private parallaxTarget = new Vector2();
   private screenPose: Pose | null = null;
   private calm = 0;
+  private roomRoot: Object3D | null = null;
 
   constructor(
     host: HTMLElement,
@@ -136,14 +143,16 @@ export class World3D {
     host.prepend(this.canvas);
 
     this.composer = new EffectComposer(this.renderer, { frameBufferType: HalfFloatType, multisampling: soft ? 0 : 4 });
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.55, luminanceSmoothing: 0.25, intensity: 0.9, radius: 0.7 });
     this.chroma = new ChromaticAberrationEffect({ offset: new Vector2(0, 0), radialModulation: true, modulationOffset: 0.3 });
     const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
     grain.blendMode.opacity.value = 0.12;
     const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.62 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-    this.composer.addPass(soft ? new EffectPass(this.camera, tone) : new EffectPass(this.camera, this.bloom, this.chroma, grain, vignette, tone));
+    this.effectPass = soft ? new EffectPass(this.camera, tone, this.grade) : new EffectPass(this.camera, this.bloom, this.chroma, grain, vignette, tone, this.grade);
+    this.composer.addPass(this.effectPass);
 
     this.uiTex = new CanvasTexture(ui);
     this.uiTex.colorSpace = SRGBColorSpace;
@@ -210,6 +219,7 @@ export class World3D {
       }
     });
     this.scene.add(root);
+    this.roomRoot = root;
     // the phone's screen rides along when it buzzes
     const ph = this.dyn.get("dyn_phone");
     if (ph && this.screens.phone) ph.attach(this.screens.phone);
@@ -227,6 +237,11 @@ export class World3D {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.stage && this.stage.camera !== this.camera) {
+      this.stage.camera.aspect = w / h;
+      this.stage.camera.updateProjectionMatrix();
+    }
+    this.stage?.resize?.(w, h);
     this.screenPose = null;
     if (this.view === "screen") this.setView("screen", 0);
   }
@@ -483,7 +498,7 @@ export class World3D {
       const police = s > 0 ? new Color(1.6, 0.08, 0.06) : new Color(0.1, 0.25, 2.0);
       win.lerp(police.multiplyScalar(Math.abs(s)), this.alarm * 0.85);
     }
-    (uni(this.baked, "uWindow").value as Color).copy(win);
+    (uni(this.baked, "uWindow").value as Color).copy(win).multiplyScalar(this.windowBoost);
     const flicker = reduced() ? 1 : 0.94 + 0.06 * Math.sin(this.t * 31) * Math.sin(this.t * 7.3);
     (uni(this.baked, "uMonitor").value as Color).copy(this.phosphor).multiplyScalar(1.1 * this.monitorOn * flicker);
     (uni(this.baked, "uLamp").value as Color).setRGB(1, 0.62, 0.32).multiplyScalar(0.9 * this.lampOn);
@@ -593,20 +608,69 @@ export class World3D {
     }
   }
 
-  /** draw a frame; `uiDirty` uploads the UI canvas to the screens */
-  frame(dtMs: number, uiDirty: boolean): void {
+  /** draw a frame; `uiDirty` uploads the UI canvas to the screens; `backdrop` = only a backdrop behind flat UI */
+  frame(dtMs: number, uiDirty: boolean, backdrop = false): boolean {
     if (this.soft) {
+      // software GL: a frame can cost hundreds of ms, which starves the game loop sharing this thread
       this.skip += dtMs;
-      if (this.skip < 120) return;
+      if (this.skip < (backdrop && !this.stage ? 1000 : 120)) return false;
       dtMs = this.skip;
       this.skip = 0;
     }
     const dt = Math.min(dtMs, 100) / 1000;
     this.t += dt;
-    this.animate(dt);
-    this.updateCamera(dt);
+    this.grade.tick(dt);
+    const st = this.stage;
+    if (st) st.update(dt * this.timeScale);
+    if (!st || st.scene === this.scene) this.animate(dt);
+    if (!st) this.updateCamera(dt);
     if (uiDirty) this.uiTex.needsUpdate = true;
     this.composer.render(dt);
+    return true;
+  }
+
+  /** chapters that play in the room in the dark turn the city glow up so the floor stays readable */
+  windowBoost = 1;
+
+  /** assist game speed (and hitstop): scales stage time, not the room's ambience */
+  timeScale = 1;
+
+  /** hand rendering to a chapter (null = back to the room's own camera rig) */
+  present(stage: Stage | null): void {
+    if (this.stage && this.stage !== stage) this.stage.dispose();
+    this.stage = stage;
+    const scene = stage?.scene ?? this.scene;
+    const cam = stage?.camera ?? this.camera;
+    cam.aspect = this.camera.aspect;
+    cam.updateProjectionMatrix();
+    this.renderPass.mainScene = scene;
+    this.renderPass.mainCamera = cam;
+    this.effectPass.mainCamera = cam;
+  }
+
+  get presenting(): Stage | null {
+    return this.stage;
+  }
+
+  /** the room's moving props, for chapters that act on them (the sniper shoots the lamp, the cat runs) */
+  prop(name: string): Object3D | undefined {
+    return this.dyn.get(name);
+  }
+
+  /** the loaded room (baked meshes, screens, props), for collision */
+  get room(): Object3D | null {
+    return this.roomRoot;
+  }
+
+  setLamp(on: boolean): void {
+    this.lampOn = on ? 1 : 0;
+    this.applyLights(true);
+    for (const l of this.leds) if (nameOf(l) === "led_lampbulb") (l.material as MeshBasicMaterial).color.multiplyScalar(this.lampOn);
+  }
+
+  setMonitors(on: boolean): void {
+    this.monitorOn = on ? 1 : 0;
+    this.applyLights(true);
   }
 
   get isLow(): boolean {
