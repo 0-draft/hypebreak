@@ -193,10 +193,10 @@ def hall(f):
         # OUT OF ORDER sheet taped across the doors
         plane("elev_sheet", 0.42, 0.3, (-1.3, HY1 - 0.07, z + 1.4), (math.pi / 2, 0, 0), MATS["paper"])
     if f == 2:
-        # the vending machine you can hide behind
-        box("vend_body", (0.9, 0.75, 1.83), (-2.0, 0.55, z + 0.915), MATS["vend"], 0.01)
-        box("led_vend_front", (0.7, 0.02, 1.0), (-2.0, 0.17, z + 1.15), MATS["led_vend"], collection="leds")
-        area("a", "L_vend", (0.7, 1.0), (-2.0, 0.12, z + 1.15), (-2.0, -2, z + 0.8), 18, (0.85, 0.92, 1.0))
+        # the vending machine you can hide behind: deep enough in the hall to leave the landing opening clear
+        box("vend_body", (0.9, 0.75, 1.83), (-0.9, 0.55, z + 0.915), MATS["vend"], 0.01)
+        box("led_vend_front", (0.7, 0.02, 1.0), (-0.9, 0.17, z + 1.15), MATS["led_vend"], collection="leds")
+        area("a", "L_vend", (0.7, 1.0), (-0.9, 0.12, z + 1.15), (-0.9, -2, z + 0.8), 18, (0.85, 0.92, 1.0))
 
 
 def stair_core():
@@ -276,7 +276,9 @@ def outside():
         cyl(f"bike_wheel_b_{i}", 0.32, 0.04, (x, -2.6, 0.33), MATS["tyre"], rot=(0, math.pi / 2, 0), verts=18)
         box(f"bike_frame_{i}", (0.04, 1.0, 0.05), (x, -2.1, 0.62), MATS["bike"], rot=(0.25, 0, 0))
     # building facade below the corridors (street side) and the rest of the block
-    wall("facade_base", SX0 - 0.2, CX1 + 0.15, -0.75, -0.7, 0, 0.4, MATS["concrete"])
+    # (stops at the auto doors: a 0.4 m sill is more than the walker's autostep)
+    wall("facade_base_w", SX0 - 0.2, 2.6, -0.75, -0.7, 0, 0.4, MATS["concrete"])
+    wall("facade_base_e", 4.4, CX1 + 0.15, -0.75, -0.7, 0, 0.4, MATS["concrete"])
     # a traffic cone and a parked bicycle that fell over
     cyl("cone_0", 0.16, 0.6, (6.5, -6.0, 0.3), MATS["cone"], verts=16, r2=0.03)
     # street lamps (group c)
@@ -324,7 +326,7 @@ def build():
     marker("mk_car", (12.0, -3.4, 0.0))
     marker("mk_cp_3f", (-4.8, 0.7, 2 * FH + 0.05), 0)
     marker("mk_cp_lobby", (-1.5, 1.0, 0.05), -90)
-    marker("mk_hide_vend", (-2.0, 1.4, 2 * FH + 0.05))
+    marker("mk_hide_vend", (-0.05, 0.55, 2 * FH + 0.05))
     # the cleaners: climbing route from the lobby to 4F and back (waypoints along the stair centre lines)
     pts = []
     for f in range(0, 4):

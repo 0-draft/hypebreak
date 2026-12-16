@@ -17,9 +17,10 @@ for lv in "$@"; do
   [ -f "$out/level.glb" ] || { echo "bake failed for $lv" >&2; exit 1; }
   npx --yes @gltf-transform/cli@4.5.1 optimize "$out/level.glb" "$dst/level.glb" \
     --compress meshopt --simplify false --join false --join-named false --flatten false \
-    --prune-attributes false --texture-compress false --instance false
+    --prune false --prune-attributes false --texture-compress false --instance false
   cwebp -quiet -q 84 -m 6 "$out/albedo.png" -o "$dst/albedo.webp"
-  cwebp -quiet -near_lossless 60 -m 6 "$out/light.png" -o "$dst/light.webp"
+  # lossy with sharp YUV: the light is smooth, and near-lossless at 2048 is 2.4 MB
+  cwebp -quiet -q 92 -m 6 -sharp_yuv "$out/light.png" -o "$dst/light.webp"
   cp "$out/bake.json" "$dst/bake.json"
   du -h "$dst"/* | sed "s|^|  |"
 done
