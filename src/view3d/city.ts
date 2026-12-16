@@ -28,7 +28,7 @@ import { uni } from "./materials";
 
 const GROUND = -15;
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -37,7 +37,7 @@ function rng(seed: number): () => number {
 }
 
 /** Night sky that brightens to dawn: uDawn 0 (01:00) → 1 (05:00 sunrise). */
-function sky(): Mesh<SphereGeometry, ShaderMaterial> {
+export function sky(): Mesh<SphereGeometry, ShaderMaterial> {
   const m = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
@@ -72,7 +72,7 @@ function sky(): Mesh<SphereGeometry, ShaderMaterial> {
  * Building faces with a window grid. UVs are in metres (u along the face, v up), so the shader can lay out floors.
  * aSeed varies the lit pattern per building; uNight thins out lit windows towards dawn.
  */
-function windowMaterial(cell: [number, number], win: [number, number], tint: Color): ShaderMaterial {
+export function windowMaterial(cell: [number, number], win: [number, number], tint: Color, ground = GROUND): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       uCell: { value: cell },
@@ -83,6 +83,8 @@ function windowMaterial(cell: [number, number], win: [number, number], tint: Col
       uTime: { value: 0 },
       uFlash: { value: 0 },
       uFlashColor: { value: new Color(0.2, 1, 0.4) },
+      // street light washing the lower floors (the room sees the city from far away; a street needs much less)
+      uStreet: { value: new Color(0.05, 0.035, 0.03) },
     },
     vertexShader: /* glsl */ `
       attribute float aSeed;
@@ -99,7 +101,7 @@ function windowMaterial(cell: [number, number], win: [number, number], tint: Col
         #else
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vec3 n = normalize(mat3(modelMatrix) * normal);
-          vSeed = 0.05;
+          vSeed = aSeed + 0.05; // merged geometry carries a per-building seed; without the attribute it reads 0
         #endif
         vUp = n.y;
         vH = wp.y;
@@ -114,14 +116,15 @@ function windowMaterial(cell: [number, number], win: [number, number], tint: Col
       uniform float uTime;
       uniform float uFlash;
       uniform vec3 uFlashColor;
+      uniform vec3 uStreet;
       varying vec2 vUv;
       varying float vSeed;
       varying float vUp;
       varying float vH;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 91.7) * 43758.5453); }
       void main() {
-        vec3 wall = uWall * (0.55 + 0.45 * smoothstep(${GROUND.toFixed(1)}, 60.0, vH));
-        wall += vec3(0.05, 0.035, 0.03) * (1.0 - smoothstep(${GROUND.toFixed(1)}, 20.0, vH)); // street light from below
+        vec3 wall = uWall * (0.55 + 0.45 * smoothstep(${ground.toFixed(1)}, 60.0, vH));
+        wall += uStreet * (1.0 - smoothstep(${ground.toFixed(1)}, 20.0, vH)); // street light from below
         wall = mix(wall, wall * 4.0 + vec3(0.05, 0.04, 0.05), uDawn * 0.6);
         if (abs(vUp) > 0.5) { gl_FragColor = vec4(wall * 0.6, 1.0); return; }
         // two façade styles: punched windows, or ribbon glazing (narrow cells, almost no mullion)
@@ -148,7 +151,7 @@ function windowMaterial(cell: [number, number], win: [number, number], tint: Col
 }
 
 /** Box with metre-scaled UVs on the side faces (BoxGeometry's per-face 0..1 UVs, rescaled). */
-function meterBox(w: number, h: number, d: number): BoxGeometry {
+export function meterBox(w: number, h: number, d: number): BoxGeometry {
   const g = new BoxGeometry(w, h, d);
   const uv = g.getAttribute("uv") as BufferAttribute;
   // face order: +x, -x, +y, -y, +z, -z; 4 verts each
