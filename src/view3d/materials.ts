@@ -12,6 +12,8 @@ export function uni(m: ShaderMaterial, name: string): IUniform {
  * each stored as normalised irradiance with a 1/2.2 encode. Tinting and scaling them here is what lets the trace,
  * the era phosphor and the dawn change the room's lighting at no cost.
  */
+export const SPOTS = 4;
+
 export function bakedMaterial(albedo: Texture, light: Texture, lightMax: [number, number, number]): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
@@ -22,14 +24,27 @@ export function bakedMaterial(albedo: Texture, light: Texture, lightMax: [number
       uMonitor: { value: new Color(0.2, 1, 0.4) },
       uLamp: { value: new Color(1, 0.72, 0.45) },
       uAmbient: { value: new Color(0.004, 0.005, 0.008) },
+      // moving lights the bake can't know about: flashlights, headlights, muzzle flashes (colour 0 = off)
+      uSpotPos: { value: Array.from({ length: SPOTS }, () => new Vector3()) },
+      uSpotDir: { value: Array.from({ length: SPOTS }, () => new Vector3(0, -1, 0)) },
+      uSpotCol: { value: Array.from({ length: SPOTS }, () => new Color(0, 0, 0)) },
+      uSpotCos: { value: Array.from({ length: SPOTS }, () => 0.8) },
+      uFogCol: { value: new Color(0, 0, 0) },
+      uFogDen: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
+      #define SPOTS ${SPOTS}
       uniform sampler2D uAlbedo;
       uniform sampler2D uLight;
       uniform vec3 uMax;
@@ -37,15 +52,46 @@ export function bakedMaterial(albedo: Texture, light: Texture, lightMax: [number
       uniform vec3 uMonitor;
       uniform vec3 uLamp;
       uniform vec3 uAmbient;
+      uniform vec3 uSpotPos[SPOTS];
+      uniform vec3 uSpotDir[SPOTS];
+      uniform vec3 uSpotCol[SPOTS];
+      uniform float uSpotCos[SPOTS];
+      uniform vec3 uFogCol;
+      uniform float uFogDen;
       varying vec2 vUv;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
       void main() {
         vec3 a = texture2D(uAlbedo, vUv).rgb;
         vec3 l = pow(texture2D(uLight, vUv).rgb, vec3(2.2)) * uMax;
         vec3 irr = l.r * uWindow + l.g * uMonitor + l.b * uLamp + uAmbient;
-        gl_FragColor = vec4(a * irr, 1.0);
+        vec3 n = normalize(vNormal);
+        for (int i = 0; i < SPOTS; i++) {
+          if (uSpotCol[i].r + uSpotCol[i].g + uSpotCol[i].b <= 0.0) continue;
+          vec3 L = uSpotPos[i] - vWorld;
+          float d = length(L);
+          vec3 dl = L / max(d, 1e-4);
+          float c = dot(-dl, uSpotDir[i]);
+          float cone = smoothstep(uSpotCos[i], mix(uSpotCos[i], 1.0, 0.45), c);
+          irr += uSpotCol[i] * cone * max(dot(n, dl), 0.0) / (1.0 + d * d * 0.35);
+        }
+        vec3 col = a * irr;
+        if (uFogDen > 0.0) {
+          float f = 1.0 - exp(-pow(uFogDen * length(vWorld - cameraPosition), 2.0));
+          col = mix(col, uFogCol, f);
+        }
+        gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
   });
+}
+
+/** point moving light `i` of a baked material (colour 0 switches it off) */
+export function setSpot(m: ShaderMaterial, i: number, pos: Vector3, dir: Vector3, color: Color, cosOuter = 0.85): void {
+  (uni(m, "uSpotPos").value as Vector3[])[i]?.copy(pos);
+  (uni(m, "uSpotDir").value as Vector3[])[i]?.copy(dir).normalize();
+  (uni(m, "uSpotCol").value as Color[])[i]?.copy(color);
+  (uni(m, "uSpotCos").value as number[])[i] = cosOuter;
 }
 
 /**

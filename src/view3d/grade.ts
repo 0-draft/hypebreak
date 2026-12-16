@@ -44,8 +44,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec3 c = inputColor.rgb;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   vec3 g = mix(vec3(l), c, uSat);
-  // split tone: multiply shadows toward one tint and highlights toward another
-  vec3 tint = mix(uShadows * 4.0, uHigh, smoothstep(0.0, 0.7, l));
+  // split tone: shadows lean toward one hue and highlights toward another, at equal brightness
+  vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+  vec3 sh = uShadows / max(dot(uShadows, lw), 1e-3);
+  vec3 hi = uHigh / max(dot(uHigh, lw), 1e-3);
+  vec3 tint = mix(vec3(1.0), mix(sh, hi, smoothstep(0.0, 0.6, l)), 0.28);
   g = g * tint + uLift;
   if (uLevels > 1.5) {
     g += bayer4(gl_FragCoord.xy) / uLevels;
