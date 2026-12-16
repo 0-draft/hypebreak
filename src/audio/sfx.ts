@@ -25,6 +25,11 @@ export class Sound {
     if (this.ctx.state === "suspended") void this.ctx.resume();
   }
 
+  /** the shared context, for the 3D chapters' own synth (null until the first gesture) */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
   private tone(f: number, d = 0.08, type: OscillatorType = "square", v = 0.05, slide = 0, delay = 0): void {
     const c = this.ctx;
     if (!this.on || !c) return;
