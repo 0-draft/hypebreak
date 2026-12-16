@@ -1,6 +1,8 @@
-import { Color, Fog, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from "three";
+import { Color, Fog, HemisphereLight, PerspectiveCamera, PMREMGenerator, Scene, Vector3 } from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { loadLevel } from "../engine/level";
 import { Mannequin, Route } from "../engine/mannequin";
+import { loadPeople, type PersonKind } from "../engine/people";
 import { Player } from "../engine/player";
 import type { Stage } from "../engine/stage";
 import { glow } from "../engine/fx3d";
@@ -46,7 +48,8 @@ export const c2: Chapter = {
     scene.background = new Color(0.012, 0.016, 0.03);
     scene.fog = new Fog(0x05070d, 30, 140);
     const cam = new PerspectiveCamera(72, world.canvas.width / Math.max(1, world.canvas.height), 0.05, 400);
-    const [level, phys] = await Promise.all([loadLevel("building", world.renderer), ctx.physics()]);
+    // the people are optional: without people.glb the chapter falls back to the primitive stand-ins
+    const [level, phys] = await Promise.all([loadLevel("building", world.renderer), ctx.physics(), loadPeople().catch(() => undefined)]);
     scene.add(level.root);
     // fluorescents are the bake's brightest group: keep them low so the stairwell reads as 4 a.m., not an office
     level.tint(new Color(0.2, 0.23, 0.25), new Color(0.6, 2.2, 0.9), new Color(1.2, 0.8, 0.45));
@@ -59,7 +62,12 @@ export const c2: Chapter = {
     city.group.rotation.y = Math.PI;
     city.group.position.set(4, -8, 30);
     scene.add(city.group);
-    scene.add(new HemisphereLight(0x8090b0, 0x101010, 0.35));
+    scene.add(new HemisphereLight(0x8090b0, 0x201a14, 0.9));
+    // a faint studio environment so the people's clothes read as cloth, not cut-outs
+    const pmrem = new PMREMGenerator(world.renderer);
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    scene.environmentIntensity = 0.18;
 
     const mk = (n: string): Vector3 => level.markers.get(n)?.pos.clone() ?? new Vector3();
     const start = mk("mk_start");
@@ -89,8 +97,8 @@ export const c2: Chapter = {
     const pauseAt = 2 + 2 * 6; // the 3F landing, next to the hall
     const npcs: Npc[] = [];
     const lights = [0, 1, 2];
-    const mkNpc = (delay: number, body: Color): Npc => {
-      const m = new Mannequin({ body });
+    const mkNpc = (delay: number, body: Color, kind: PersonKind = "cleaner"): Npc => {
+      const m = new Mannequin({ body, kind });
       scene.add(m.root);
       return { m, route: null, delay, pause: 0, alert: 0, stopped: false, stepAcc: 0 };
     };
@@ -98,11 +106,15 @@ export const c2: Chapter = {
       npcs.push(mkNpc(7, new Color(0.11, 0.13, 0.17)), mkNpc(9.6, new Color(0.16, 0.15, 0.13)));
     }
     // the lookout outside (no route: he stands, turns, phones)
-    const look = mkNpc(0, new Color(0.18, 0.12, 0.1));
+    const look = mkNpc(0, new Color(0.18, 0.12, 0.1), "lookout");
     look.m.root.position.copy(LOOKOUT);
     const phoneGlow = glow(0x9fc8ff, 0.25, 0.9);
     phoneGlow.position.set(0.12, 1.62, -0.08);
-    look.m.root.add(phoneGlow);
+    // the phone glows in his hand when he has the modelled person, at the ear of the stand-in otherwise
+    if (look.m.person) {
+      phoneGlow.position.set(0, 0, 0);
+      look.m.person.propR.add(phoneGlow);
+    } else look.m.root.add(phoneGlow);
     let lkState: "phone" | "watch" = "phone";
     let lkT = 8;
     let lkGlance = 0;
@@ -171,7 +183,7 @@ export const c2: Chapter = {
       const d = v.length();
       if (d > 12) return 0;
       v.divideScalar(d);
-      const inCone = v.dot(n.m.aim) > CONE;
+      const inCone = (n.m.light?.visible ?? false) && v.dot(n.m.aim) > CONE;
       const close = d < 1.3;
       if (!inCone && !close) return 0;
       const hit = phys.ray(from, v, d, player.collider);
@@ -244,6 +256,10 @@ export const c2: Chapter = {
         if (lkState === "watch") audio.play("thud", 0.15, pan(m.root.position));
       }
       phoneGlow.visible = lkState === "phone";
+      const onPhone = lkState === "phone" && lkGlance <= 0;
+      m.pose = onPhone ? "phone" : "auto";
+      // on the phone the torch is off and pointed at nothing: he only notices you if you walk into him
+      m.setTorch(!onPhone);
       if (lkGlance > 0) lkGlance -= dt;
       // facing the street on the phone; facing the building while watching
       const face = lkState === "phone" && lkGlance <= 0 ? Math.PI : 0;
@@ -281,7 +297,7 @@ export const c2: Chapter = {
         const all = [...npcs, look];
         for (let i = 0; i < lights.length; i++) {
           const n = all[i];
-          if (n && n.m.root.visible && n.m.light) setSpot(level.material, i, n.m.torchPos(), n.m.aim, new Color(1, 0.93, 0.8).multiplyScalar(2.6), Math.cos(0.42));
+          if (n && n.m.root.visible && n.m.light?.visible) setSpot(level.material, i, n.m.torchPos(), n.m.aim, new Color(1, 0.93, 0.8).multiplyScalar(2.6), Math.cos(0.42));
           else setSpot(level.material, i, new Vector3(), new Vector3(0, -1, 0), new Color(0, 0, 0));
         }
 
@@ -365,6 +381,8 @@ export const c2: Chapter = {
         bed.stop(0.5);
         for (const n of [...npcs, look]) n.m.dispose();
         level.dispose();
+        env.dispose();
+        pmrem.dispose();
         city.group.removeFromParent();
         player.dispose();
         hud.clear();
