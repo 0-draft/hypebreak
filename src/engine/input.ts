@@ -3,7 +3,7 @@
  * and gamepads all feed the same action state. Chapters read `move`, `look` and the buttons; nothing else touches DOM events.
  */
 
-export type Button = "jump" | "crouch" | "interact" | "fire" | "aim" | "reload" | "sprint" | "brake" | "pause" | "skip";
+export type Button = "jump" | "crouch" | "interact" | "fire" | "aim" | "reload" | "sprint" | "brake" | "pause" | "skip" | "swap" | "special";
 
 type Dir = "up" | "down" | "left" | "right" | "turnL" | "turnR";
 const DEFAULT_KEYS: Record<string, Button | Dir> = {
@@ -22,6 +22,8 @@ const DEFAULT_KEYS: Record<string, Button | Dir> = {
   KeyE: "interact",
   KeyF: "interact",
   KeyR: "reload",
+  KeyQ: "swap",
+  KeyX: "special",
   ShiftLeft: "sprint",
   ShiftRight: "sprint",
   Escape: "pause",
@@ -62,6 +64,15 @@ export class Input {
     addEventListener("keyup", this.onKey, true);
     el.addEventListener("mousedown", this.onMouseDown);
     addEventListener("mouseup", this.onMouseUp);
+    // the wheel swaps weapons (only while the pointer is ours)
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.enabled || !this.locked || Math.abs(e.deltaY) < 4) return;
+        this.pressed.add("swap");
+      },
+      { passive: true },
+    );
     addEventListener("mousemove", this.onMouseMove);
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === this.el;
@@ -140,6 +151,8 @@ export class Input {
         [1, "crouch"],
         [2, "interact"],
         [3, "reload"],
+        [4, "swap"],
+        [5, "special"],
         [7, "fire"],
         [6, "aim"],
         [10, "sprint"],
