@@ -60,6 +60,16 @@ const CSS = `
 .touchui .tlook { position: absolute; right: 0; top: 0; width: 55%; height: 100%; pointer-events: auto; touch-action: none; }
 .touchui .tbtns { position: absolute; right: 4vw; bottom: 6vh; display: grid; grid-template-columns: repeat(2, 64px); gap: 12px; pointer-events: auto; }
 .touchui .tbtn { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.3); color: #fff; font: 700 12px "JetBrains Mono", monospace; touch-action: none; }
+.h3-shell { position: absolute; left: 50%; bottom: 3vh; transform: translateX(-50%); width: min(94vw, 760px); display: none; pointer-events: auto; background: rgba(2,10,6,.86); border: 1px solid rgba(90,255,150,.35); border-radius: 4px; padding: 10px 12px; font-size: clamp(12px, 1.7vh, 15px); line-height: 1.45; color: #c8f5d4; box-shadow: 0 0 30px rgba(0,0,0,.6); }
+.h3-shell.on { display: block; }
+.h3-shell .log { max-height: 30vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+.h3-shell .log div { margin: 1px 0; }
+.h3-shell .log .cmd { color: #ffffff; } .h3-shell .log .cmd::before { content: "$ "; color: #5aff96; }
+.h3-shell .log .err { color: #ff8a7a; } .h3-shell .log .ok { color: #7dffae; } .h3-shell .log .dim { opacity: .6; }
+.h3-shell .row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.h3-shell .row span { color: #5aff96; }
+.h3-shell input { flex: 1; min-width: 0; font: inherit; color: #fff; background: transparent; border: 0; outline: none; caret-color: #5aff96; }
+.h3.shelled .h3-sub { bottom: calc(3vh + min(30vh, 220px) + 70px); }
 @media (prefers-reduced-motion: reduce) { .h3-qte .h3-key { animation: none; } }
 `;
 
@@ -77,6 +87,14 @@ export class Hud3D {
   private promptSeen = new Map<string, number>();
   private markers = new Map<string, HTMLElement>();
   onResume: (() => void) | null = null;
+  /** Esc inside the shell (the pointer isn't locked there, so the director can't see it): open the pause menu */
+  onPause: (() => void) | null = null;
+  /** a line typed into the shell */
+  onShell: ((line: string) => void) | null = null;
+  /** words Tab completes in the shell */
+  shellWords: string[] = [];
+  private shellHist: string[] = [];
+  private shellAt = 0;
 
   constructor() {
     if (!document.getElementById("h3-css")) {
@@ -96,15 +114,45 @@ export class Hud3D {
       <div class="h3-prompt"><span class="h3-key"></span><span class="t"></span></div>
       <div class="h3-qte"><span class="h3-key"></span><span class="t"></span></div>
       <div class="h3-sub" aria-live="polite"></div>
+      <div class="h3-shell"><div class="log" aria-live="polite"></div><div class="row"><span>$</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="command"></div></div>
       <div class="h3-hint"></div>
       <div class="h3-card"><div><h2></h2><h1></h1><p></p></div></div>
       <div class="h3-flash"></div>
       <div class="h3-fade"></div>
       <div class="h3-pause" role="dialog" aria-modal="true"><div><h1></h1><p class="msg"></p><div class="row"></div></div></div>`;
-    for (const k of ["obj", "gauge", "cross", "prompt", "qte", "sub", "hint", "card", "flash", "fade", "pause", "hurt"]) this.el[k] = r.querySelector(`.h3-${k}`) as HTMLElement;
+    for (const k of ["obj", "gauge", "cross", "prompt", "qte", "sub", "hint", "card", "flash", "fade", "pause", "hurt", "shell"]) this.el[k] = r.querySelector(`.h3-${k}`) as HTMLElement;
     this.el.pause!.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).tagName === "BUTTON") return;
       this.onResume?.();
+    });
+    const inp = r.querySelector(".h3-shell input") as HTMLInputElement;
+    inp.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        const v = inp.value.trim();
+        inp.value = "";
+        if (!v) return;
+        this.shellHist.push(v);
+        this.shellAt = this.shellHist.length;
+        this.shellPrint(v, "cmd");
+        this.onShell?.(v);
+      } else if (e.key === "Escape") {
+        inp.blur();
+        this.onPause?.();
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        this.shellAt = Math.max(0, Math.min(this.shellHist.length, this.shellAt + (e.key === "ArrowUp" ? -1 : 1)));
+        inp.value = this.shellHist[this.shellAt] ?? "";
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        const parts = inp.value.split(" ");
+        const last = parts[parts.length - 1] ?? "";
+        const hits = this.shellWords.filter((w) => w.startsWith(last.toLowerCase()));
+        if (hits.length === 1) {
+          parts[parts.length - 1] = hits[0] as string;
+          inp.value = parts.join(" ") + " ";
+        } else if (hits.length > 1) this.shellPrint(hits.join("  "), "dim");
+      }
     });
     document.body.appendChild(r);
     this.root = r;
@@ -116,6 +164,37 @@ export class Hud3D {
     } catch {
       /* ignore */
     }
+  }
+
+  /** the typed-command console (C6): open, close, print to it */
+  shell(on: boolean): void {
+    this.el.shell!.classList.toggle("on", on);
+    this.root.classList.toggle("shelled", on);
+    const inp = this.el.shell!.querySelector("input") as HTMLInputElement;
+    if (on) setTimeout(() => inp.focus(), 0);
+    else inp.blur();
+  }
+
+  get shellOn(): boolean {
+    return this.el.shell!.classList.contains("on");
+  }
+
+  shellFocus(): void {
+    (this.el.shell!.querySelector("input") as HTMLInputElement).focus();
+  }
+
+  shellPrint(text: string, cls: "" | "cmd" | "err" | "ok" | "dim" = ""): void {
+    const log = this.el.shell!.querySelector(".log") as HTMLElement;
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.textContent = text;
+    log.appendChild(d);
+    while (log.childElementCount > 120) log.firstElementChild?.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  shellClear(): void {
+    (this.el.shell!.querySelector(".log") as HTMLElement).textContent = "";
   }
 
   show(on: boolean): void {
@@ -298,6 +377,10 @@ export class Hud3D {
     this.hint("");
     this.hurt(0);
     this.letterbox(false);
+    this.shell(false);
+    this.shellClear();
+    this.onShell = null;
+    this.shellWords = [];
     for (const m of this.markers.values()) m.remove();
     this.markers.clear();
   }
