@@ -70,6 +70,7 @@ async function main(): Promise<void> {
   const director = world && !params.has("classic") ? new Director(world, () => sound.context, () => sound.on) : null;
   director?.register("c1", async () => (await import("./campaign/c1-sniper")).c1);
   director?.register("c2", async () => (await import("./campaign/c2-stairs")).c2);
+  director?.register("c3", async () => (await import("./campaign/c3-drive")).c3);
   const inChapter = (): boolean => !!director?.active;
   (window as unknown as { __director: Director | null }).__director = director;
   game.found = new Set(store.get<string[]>("secrets", []).filter((x): x is EggId => (EGG_IDS as readonly string[]).includes(x)));
