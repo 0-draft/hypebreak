@@ -89,7 +89,12 @@ export class Input {
     if (this.touch || document.pointerLockElement === this.el) return;
     // raw input when available: no OS acceleration on the look
     const p = (this.el.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void).call(this.el, { unadjustedMovement: true });
-    if (p && typeof (p as Promise<void>).catch === "function") (p as Promise<void>).catch(() => void this.el.requestPointerLock());
+    // retry without raw input where unsupported; a refusal (no user gesture, document not focused) is not an error
+    const retry = (): void => {
+      const q = this.el.requestPointerLock() as Promise<void> | void;
+      if (q && typeof q.catch === "function") q.catch(() => undefined);
+    };
+    if (p && typeof (p as Promise<void>).catch === "function") (p as Promise<void>).catch(retry);
   }
 
   down(b: Button): boolean {
