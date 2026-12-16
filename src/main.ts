@@ -1,9 +1,9 @@
 import { gsap } from "gsap";
-import { Application, Container, Point, Text } from "pixi.js";
+import { Application, Container, Graphics, Point, Text } from "pixi.js";
 import { Sound } from "./audio/sfx";
 import { Game } from "./game/game";
 import { EGG_IDS, type EggId, eggText } from "./game/eggs";
-import { type EraId, ERAS, setEra } from "./game/era";
+import { type EraId, era, ERAS, setEra } from "./game/era";
 import type { EndingId } from "./game/missions";
 import { locale, setLocale, T } from "./i18n";
 import { PostFx } from "./render/fx";
@@ -12,6 +12,7 @@ import { BossBox, Button, Modal, QteBox, Stamp, Toasts } from "./render/overlays
 import { type Pos, TerminalView } from "./render/terminal";
 import { C, dot, mono } from "./render/theme";
 import { scramble, TitleScene } from "./render/title";
+import { type CanvasLayout, World3D, webgl2 } from "./view3d/world";
 
 const store = {
   get<T>(k: string, d: T): T {
@@ -39,9 +40,24 @@ async function fontsReady(): Promise<void> {
 async function main(): Promise<void> {
   await fontsReady();
   const app = new Application();
-  await app.init({ resizeTo: window, background: C.bg, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio, 2) });
-  document.getElementById("stage")?.appendChild(app.canvas);
+  // the UI canvas is sized by layout(): the whole window (overlay) or the monitors' on-screen pixels (seated in 3D)
+  await app.init({ width: innerWidth, height: innerHeight, backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio, 2), autoStart: false });
+  const stage = document.getElementById("stage") as HTMLElement;
+  stage.appendChild(app.canvas);
+  app.canvas.id = "ui";
   document.getElementById("loading")?.remove();
+  const params = new URLSearchParams(location.search);
+  // ?flat skips the 3D room (also the fallback without WebGL2)
+  let world: World3D | null = null;
+  if (!params.has("flat") && webgl2()) {
+    try {
+      world = new World3D(stage, app.canvas, era(), C.g);
+      (window as unknown as { __world: World3D }).__world = world;
+    } catch (e) {
+      console.warn("3D disabled:", e);
+      world = null;
+    }
+  }
 
   const input = document.getElementById("cmd") as HTMLInputElement;
   const sound = new Sound(store.get("snd", true));
@@ -98,13 +114,74 @@ async function main(): Promise<void> {
 
   /* ---------------- layout ---------------- */
   let L = { W: 0, H: 0, compact: false, tx: 0, ty: 0, tw: 0, th: 0 };
+  /**
+   * overlay: the UI canvas covers the window (title, phones, flat fallback), with the 3D room behind it.
+   * screen:  seated at the desk; the UI canvas is drawn onto the two monitors, sized to their on-screen pixels.
+   */
+  let mode: "overlay" | "screen" = "overlay";
+  let canvasLayout: CanvasLayout | null = null;
+  const backdrop = new Graphics();
+  root.addChildAt(backdrop, 0);
+  function pickMode(): "overlay" | "screen" {
+    if (!world?.loaded || title.visible || !seated) return "overlay";
+    const fit = world.fitScreens(innerWidth, innerHeight);
+    // below this the terminal gets too few rows on the monitor; play flat over the room instead
+    if (!fit || fit.main.h < 380 || fit.main.w < 600) return "overlay";
+    return "screen";
+  }
+  function setMode(m: "overlay" | "screen"): void {
+    if (m === mode) return;
+    mode = m;
+    app.canvas.style.visibility = m === "screen" ? "hidden" : "visible";
+    fx.setDiegetic(m === "screen");
+    const ev = app.renderer.events;
+    if (m === "screen" && world) {
+      ev.setTargetElement(world.canvas);
+      ev.mapPositionToPoint = (point, x, y) => {
+        const h = world?.pick(x, y, canvasLayout);
+        point.x = h?.kind === "screen" ? h.x : -1e5;
+        point.y = h?.kind === "screen" ? h.y : -1e5;
+      };
+    } else {
+      ev.setTargetElement(app.canvas);
+      ev.mapPositionToPoint = mapPlain;
+      canvasLayout = null;
+      world?.setIdle(true);
+    }
+  }
+  const mapPlain = app.renderer.events.mapPositionToPoint.bind(app.renderer.events);
+
   function layout(): void {
-    const W = app.screen.width;
-    const H = app.screen.height;
-    const compact = W < 820;
+    const res = Math.min(devicePixelRatio, 2);
+    world?.resize(innerWidth, innerHeight);
+    setMode(pickMode());
+    let W: number;
+    let H: number;
+    let hudBox: { x: number; y: number; w: number; h: number } | null = null;
+    if (mode === "screen" && world) {
+      const fit = world.fitScreens(innerWidth, innerHeight);
+      if (!fit) return;
+      W = Math.round(fit.main.w);
+      H = Math.round(fit.main.h);
+      // the side monitor shows the HUD; keep its aspect, at its own on-screen size
+      const side = fit.side ?? { w: 300, h: H };
+      const sh = Math.round(side.h);
+      const sw = Math.round(side.w * (side.h / sh));
+      hudBox = { x: W + 8, y: 0, w: Math.max(220, sw), h: sh };
+      const cw = W + 8 + hudBox.w;
+      const ch = Math.max(H, sh);
+      app.renderer.resize(cw, ch, res);
+      canvasLayout = { w: cw, h: ch, main: { x: 0, y: 0, w: W, h: H }, side: { x: hudBox.x, y: 0, w: hudBox.w, h: sh } };
+      world.setCanvasLayout(canvasLayout);
+    } else {
+      app.renderer.resize(innerWidth, innerHeight, res);
+      W = innerWidth;
+      H = innerHeight;
+    }
+    const compact = !hudBox && W < 820;
     const headH = 36;
     const chipH = 44;
-    const hudW = compact ? W : 300;
+    const hudW = hudBox ? 0 : compact ? W : 300;
     // tall phones get room for the network map under the objectives
     const hudH = compact ? (H >= 700 ? 260 : 96) : H - headH;
     const tx = 16;
@@ -122,8 +199,13 @@ async function main(): Promise<void> {
     term.setFontSize(compact ? 13 : 14);
     term.position.set(tx, ty);
     term.resize(tw, th);
-    hud.position.set(compact ? 0 : W - hudW, headH);
-    hud.layout(hudW, hudH, compact);
+    if (hudBox) {
+      hud.position.set(hudBox.x, 8);
+      hud.layout(hudBox.w, hudBox.h - 8, false);
+    } else {
+      hud.position.set(compact ? 0 : W - hudW, headH);
+      hud.layout(hudW, hudH, compact);
+    }
     chips.position.set(16, H - chipH + 8);
     const qr = term.promptRect();
     qte.position.set(tx, ty + qr.y - 108);
@@ -132,18 +214,65 @@ async function main(): Promise<void> {
     boss.position.set(tx + tw - bs, ty + 4);
     toasts.position.set(compact ? 16 : tx + tw - Math.min(300, tw), compact ? H - chipH - 260 : ty);
     modal.show(modal.visible ? { title: lastModal?.title ?? "", body: lastModal?.body ?? "", actions: modal.actions } : null, W, H);
-    title.layout(W, H);
+    title.layout(innerWidth, innerHeight);
+    title.setScenic(!!world);
+    drawBackdrop();
     placeInput();
+  }
+  /** what the UI paints under itself: the monitors' black, or (over the room) panels the 3D shows through */
+  function drawBackdrop(): void {
+    const g = backdrop.clear();
+    const W = app.screen.width;
+    const H = app.screen.height;
+    if (title.visible) {
+      // until the room has loaded the title sits on black; after that the scene shows around the panel
+      if (!world?.loaded) g.rect(0, 0, W, H).fill({ color: C.bg });
+      return;
+    }
+    if (mode === "screen" || !world?.loaded) {
+      g.rect(0, 0, W, H).fill({ color: C.bg });
+      return;
+    }
+    if (L.compact) {
+      // phone: the room shows through the header and the HUD band, the terminal stays solid
+      g.rect(0, 0, W, L.ty - 8).fill({ color: C.bg, alpha: 0.55 });
+      g.rect(0, L.ty - 8, W, H - L.ty + 8).fill({ color: C.bg, alpha: 0.96 });
+    } else {
+      g.rect(0, 0, W, H).fill({ color: C.bg, alpha: 0.9 });
+    }
   }
   function placeInput(): void {
     const r = term.promptRect();
+    if (mode === "screen" && world && canvasLayout) {
+      const p = world.project(L.tx, L.ty + r.y, canvasLayout);
+      if (p) {
+        input.style.left = `${Math.round(p.x)}px`;
+        input.style.top = `${Math.round(p.y)}px`;
+        input.style.width = `${Math.max(10, L.tw)}px`;
+        input.style.height = `${r.h}px`;
+        return;
+      }
+    }
     input.style.left = `${L.tx}px`;
     input.style.top = `${L.ty + r.y}px`;
     input.style.width = `${Math.max(10, L.tw)}px`;
     input.style.height = `${r.h}px`;
   }
-  app.renderer.on("resize", layout);
+  let seated = false;
+  addEventListener("resize", layout);
   window.visualViewport?.addEventListener("resize", layout);
+  void world?.ready.then(
+    () => {
+      layout();
+      gsap.fromTo(world?.canvas ?? {}, { opacity: 0 }, { opacity: 1, duration: 1.4 });
+    },
+    (e: unknown) => {
+      console.warn("3D room failed to load:", e);
+      world?.canvas.remove();
+      world = null;
+      layout();
+    },
+  );
 
   /* ---------------- game → view ---------------- */
   let lastModal: { title: string; body: string } | null = null;
@@ -154,31 +283,57 @@ async function main(): Promise<void> {
     void scramble(mName, `${mission.code} // ${mission.title}`, 600);
     missionChips = mission.chips;
     renderChips(missionChips, false);
+    // the wall clock and the sky follow the mission's time of night ("03:40 …"); 05:00 is first light
+    const hm = /^(\d\d):(\d\d)/.exec(mission.title);
+    if (hm && world) {
+      const min = Number(hm[1]) * 60 + Number(hm[2]);
+      world.setClock(Number(hm[1]), Number(hm[2]));
+      world.setDawn(Math.max(0, Math.min(1, (min - 150) / 150)) * 0.7);
+      world.lightsOn();
+    }
     void index;
     void total;
   });
   game.on("objectives", ({ items, justDone }) => hud.setObjectives(items, justDone));
-  game.on("heat", ({ value, label }) => hud.setHeat(value, label));
+  game.on("heat", ({ value, label }) => {
+    hud.setHeat(value, label);
+    world?.setHeat(value);
+  });
   game.on("prompt", ({ text, password, enabled }) => {
     term.setPrompt(text, password, enabled);
     refreshSuggest();
     input.type = password ? "password" : "text";
     placeInput();
   });
-  game.on("toast", ({ id, toast, lifeMs }) => toasts.add(id, toast, lifeMs, L.compact ? L.W - 32 : 300));
+  game.on("toast", ({ id, toast, lifeMs }) => {
+    toasts.add(id, toast, lifeMs, L.compact ? L.W - 32 : 300);
+    world?.phone(lifeMs);
+  });
   game.on("toastClose", ({ id, ignored }) => toasts.close(id, ignored));
   game.on("stamp", ({ text, ok }) => stamp.show(text, ok, L.W / 2, L.H / 2, L.compact ? 0.55 : 1));
-  game.on("shake", ({ power }) => fx.shake(power));
-  game.on("glitch", () => fx.burst(0.45));
+  game.on("shake", ({ power }) => (mode === "screen" ? world?.shake(power) : fx.shake(power)));
+  game.on("glitch", () => {
+    fx.burst(0.45);
+    world?.glitch();
+  });
   game.on("net", ({ net, current }) => hud.net.load(net, current));
   game.on("hop", ({ from, to }) => hud.net.hop(from, to));
   game.on("qte", ({ qte: q }) => {
     qte.show(q, L.tw);
     if (q) input.focus();
   });
-  game.on("boss", (b) => boss.set(b));
+  game.on("boss", (b) => {
+    boss.set(b);
+    world?.boss(b.visible, b.looking);
+  });
   game.on("clock", ({ text }) => (clock.text = text));
-  game.on("tools", ({ coffee, dnd, dndOn }) => hud.setTools(coffee, dnd, dndOn));
+  let lastCoffee = 0;
+  game.on("tools", ({ coffee, dnd, dndOn }) => {
+    hud.setTools(coffee, dnd, dndOn);
+    // a fresh cooldown means bounce was just used: the router on the shelf reboots
+    if (coffee > lastCoffee + 1) world?.bounce();
+    lastCoffee = coffee;
+  });
   game.on("sfx", (s) => sound.play(s));
   game.on("modal", (m) => {
     let body = m?.body ?? "";
@@ -368,7 +523,7 @@ async function main(): Promise<void> {
     gsap.fromTo(copiedLbl, { alpha: 0.9 }, { alpha: 0, delay: 1.6, duration: 0.4 });
   };
   // mousedown, not pointerdown: only mouse events carry the click count in `detail`
-  app.canvas.addEventListener("mousedown", (e) => {
+  stage.addEventListener("mousedown", (e) => {
     if (e.button !== 0 || title.visible || modal.visible) return;
     const p = toTerm(e);
     if (!term.inOutput(p.x, p.y)) return;
@@ -383,7 +538,7 @@ async function main(): Promise<void> {
     term.clearSelection();
     drag = { from: at, x: e.clientX, y: e.clientY, moved: false };
   });
-  app.canvas.addEventListener("pointermove", (e) => {
+  stage.addEventListener("pointermove", (e) => {
     if (!drag) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
     drag.moved = true;
@@ -489,12 +644,52 @@ async function main(): Promise<void> {
     }
   });
   // iOS only opens the keyboard when focus() runs synchronously inside the tap handler
-  app.canvas.addEventListener("pointerdown", () => {
+  stage.addEventListener("pointerdown", (e) => {
     sound.unlock();
+    if (mode === "screen" && world && e.button === 0) {
+      const h = world.pick(e.clientX, e.clientY, canvasLayout);
+      if (h?.kind === "object") prop(h.name);
+      else if (!h && world.view !== "screen") world.setView("screen", 0.7);
+    }
     if (!title.visible && (game.phase === "intro" || game.phase === "typerWait" || game.phase === "typer")) game.poke();
     input.focus({ preventScroll: true });
   });
-  app.canvas.addEventListener("wheel", (e) => term.scrollBy(e.deltaY), { passive: true });
+  stage.addEventListener("wheel", (e) => term.scrollBy(e.deltaY), { passive: true });
+  addEventListener("pointermove", (e) => world?.look((e.clientX / innerWidth) * 2 - 1, -((e.clientY / innerHeight) * 2 - 1)));
+  /** clicking things in the room */
+  function prop(name: string): void {
+    if (!world) return;
+    if (name === "dyn_cat") {
+      sound.play("ping");
+      world.setView(world.view === "desk" ? "screen" : "desk", 0.8);
+      game.secret("pet-cat");
+    } else if (name === "dyn_router") {
+      // the router is the bounce button you can touch
+      world.setView("screen", 0.5);
+      if (game.phase === "play") game.submit("bounce");
+    } else if (name === "dyn_phone") {
+      world.setView(world.view === "desk" ? "screen" : "desk", 0.8);
+    }
+    input.focus({ preventScroll: true });
+  }
+  // Alt+↑ looks out of the window, Alt+↓ at the desk, Esc (or typing) brings you back to the screen
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (!world || mode !== "screen") return;
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        e.stopPropagation();
+        const v = e.key === "ArrowUp" ? "window" : "desk";
+        world.setView(world.view === v ? "screen" : v, 0.8);
+        return;
+      }
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
+      if (world.view !== "screen" && (e.key === "Escape" || e.key.length === 1 || e.key === "Enter")) world.setView("screen", 0.5);
+      world.typed();
+    },
+    true,
+  );
   // if focus wandered off the hidden input, take the keystroke anyway instead of dropping it
   document.addEventListener("keydown", (e) => {
     if (document.activeElement === input || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -523,15 +718,40 @@ async function main(): Promise<void> {
       onComplete: () => {
         title.visible = false;
         play.visible = true;
-        const m = Number(new URLSearchParams(location.search).get("m")) || 0;
+        seated = true;
+        layout();
+        // through the window, into the chair
+        if (world?.loaded) {
+          world.setView("room", 0);
+          world.setView("screen", params.has("m") ? 0 : 2.2);
+        }
+        const m = Number(params.get("m")) || 0;
         game.newGame(Math.max(0, Math.min(game.missions.length - 1, m)));
         input.focus();
       },
     });
   }
+  // the room may finish loading mid-mission: sit down then
+  world?.ready
+    .then(() => {
+      if (!seated) {
+        world?.setView("outside", 0);
+        return;
+      }
+      world?.setView("room", 0);
+      world?.setView("screen", 1.6);
+    })
+    .catch(() => {
+      /* handled where the room falls back to flat */
+    });
 
-  app.ticker.add((t) => {
-    const dt = Math.min(t.deltaMS, 250);
+  // one loop drives the game, the UI canvas and the room, so the UI is drawn right before the room samples it
+  let last = performance.now();
+  let frameN = 0;
+  const loop = (now: number): void => {
+    const raw = now - last;
+    last = now;
+    const dt = Math.min(raw, 250);
     game.update(dt);
     fx.update(dt, game.phase === "idle" ? 0 : game.heat);
     if (title.visible) title.tick(dt);
@@ -540,7 +760,18 @@ async function main(): Promise<void> {
       term.tick(dt);
       qte.tick(game.qteLeft);
     }
-  });
+    app.ticker.update(now);
+    app.render();
+    if (world) {
+      if (seated && game.phase !== "idle" && game.phase !== "over") world.advanceClock(dt / 4000);
+      // on weak GPUs the monitors refresh at half rate
+      world.frame(raw, mode === "screen" && (!world.isLow || frameN % 2 === 0));
+      if (mode === "screen" && frameN % 15 === 0) placeInput();
+    }
+    frameN++;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 
   layout();
   input.focus();

@@ -178,6 +178,15 @@ export class TitleScene extends Container {
     }
   }
 
+  private scenic = false;
+  /** the 3D street shot is behind the title: dim the rain and keep the panel to the right, clear of the window */
+  setScenic(on: boolean): void {
+    if (on === this.scenic) return;
+    this.scenic = on;
+    this.rain.alpha = on ? 0.22 : 1;
+    if (this.w > 0) this.layout(this.w, this.h);
+  }
+
   layout(w: number, h: number): void {
     this.w = w;
     this.h = h;
@@ -192,6 +201,7 @@ export class TitleScene extends Container {
       this.art.position.set((w - this.art.texture.width * k) / 2, (h - this.art.texture.height * k) / 2);
       if (!narrow) px = Math.max(16, w - pw - 48);
     }
+    if (this.scenic && !narrow) px = Math.max(16, w - pw - 48);
     this.textW = pw - 52;
     this.sub.style.wordWrap = true;
     this.sub.style.breakWords = true;

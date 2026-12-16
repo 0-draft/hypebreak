@@ -85,8 +85,8 @@ const TYPED: [string, EggId][] = [
   ["connect 1337.1337.1337.1337", "1337"],
   ["hcf", "hcf"],
 ];
-/** unlocked by the UI, outside the shell */
-const OUTSIDE: EggId[] = ["hunter2", "luggage", "insult", "konami", "devtools", "memory-edit", "dev-mode", "afk", "debug"];
+/** unlocked by the UI, outside the shell (pet-cat: click the cat in the 3D room) */
+const OUTSIDE: EggId[] = ["hunter2", "luggage", "insult", "konami", "devtools", "memory-edit", "dev-mode", "afk", "debug", "pet-cat"];
 
 describe("secrets", () => {
   it("every secret has a way in, and none is listed twice", () => {

@@ -33,7 +33,7 @@ export const EGG_IDS = [
   "hello", "answer", "hack", "passwd", "please", "su", "uname", "neofetch", "matrix", "man", "npm", "docker", "kubectl",
   "ai", "alias", "reboot", "history-c", "tabs", "rm-root", "node-modules", "fortune", "hunter2", "luggage", "konami",
   "devtools", "memory-edit", "dev-mode", "afk", "aptitude", "insult", "vim-help", "antigravity", "nmap", "1337", "hcf",
-  "debug",
+  "debug", "pet-cat",
 ] as const;
 export type EggId = (typeof EGG_IDS)[number];
 

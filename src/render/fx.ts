@@ -48,6 +48,11 @@ export class PostFx {
     if (!reducedMotion && this.alarm > 0.6 && Math.random() < 0.015) this.burst(0.12);
   }
 
+  /** drawn onto the 3D monitors: the room's own post-processing and the screen shader do bloom, split and scanlines */
+  setDiegetic(on: boolean): void {
+    this.root.filters = on ? [this.glitch] : [this.glitch, this.bloom, this.split, this.crt];
+  }
+
   /** the CRT vignette is sized for landscape; on tall phone screens it swallows most of the text */
   resize(w: number, h: number): void {
     const portrait = h > w;
