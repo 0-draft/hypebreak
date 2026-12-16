@@ -40,7 +40,11 @@ This is The End from MGS3 in miniature: the threat is read from the dot, not fro
 
 ### C2. Stairwell
 
-The apartment building at 4 a.m.: corridor, the elevator with an OUT OF ORDER sheet, the stairwell down six floors, the lobby, the bicycle parking, the car. Haruki talks the player down the stairs on the phone. Two men in cleaning-company jackets climb the stairs with flashlights; their cones are what the player avoids. Hide spots: the gap behind the vending machine on 3F and the stair under-landing. Being seen means a chase to the next floor and a restart at the landing, not death.
+The apartment building at 4 a.m.: the open-air corridor on 5F, the elevator with an OUT OF ORDER sheet, the switchback stairwell, the lobby, the bicycle parking, the car. Haruki talks the player down on the phone. Two men in cleaning-company jackets climb the stairs with flashlights; their cones are what the player avoids. The stair core is closed on 2F and 4F, so the one way past is to step off at 3F and hide behind the vending machine in the elevator hall. On the landing the two stop and sweep the hall with their lights.
+
+Detection is a meter, not a switch: it fills inside a cone with a clear line (rays through the level's own collision), faster up close and slower crouched, and drains outside it. The person holding the light stops and turns toward what he thinks he saw before the meter is full, so a mistake is readable and can be recovered. A full meter restarts at the checkpoint (the start, the 3F hall, the lobby).
+
+Outside the entrance a lookout paces with a phone. The auto doors chime: while he is on the phone the chime only makes him glance, when he is watching it turns him round. The rule the player learns is "move while he's on the phone". The car is at the end of the lot.
 
 ### C3. Kei car
 

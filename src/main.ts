@@ -69,6 +69,7 @@ async function main(): Promise<void> {
   // the 3D chapters (from 03:47 on). ?classic keeps the original terminal-only night
   const director = world && !params.has("classic") ? new Director(world, () => sound.context, () => sound.on) : null;
   director?.register("c1", async () => (await import("./campaign/c1-sniper")).c1);
+  director?.register("c2", async () => (await import("./campaign/c2-stairs")).c2);
   const inChapter = (): boolean => !!director?.active;
   (window as unknown as { __director: Director | null }).__director = director;
   game.found = new Set(store.get<string[]>("secrets", []).filter((x): x is EggId => (EGG_IDS as readonly string[]).includes(x)));

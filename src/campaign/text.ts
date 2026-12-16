@@ -45,6 +45,35 @@ export const en = {
     out: ["haruki", "good. stairs, not the elevator. i'll stay on the line"],
     cat: "The cat is under the bed. The cat is fine.",
   },
+  c2: {
+    kicker: "03:52",
+    title: "THE STAIRS",
+    sub: "five floors down",
+    lines: [
+      ["haruki", "you out? don't touch the elevator. somebody switched it off"],
+      ["haruki", "two of them just came into the lobby. flashlights. they're coming up the stairs"],
+      ["haruki", "3F has an elevator hall. get off the stairs there and let them go past"],
+    ],
+    objDown: "Go down the stairs. Stay out of the flashlights.",
+    objHide: "3F: get off the stairs. Hide in the elevator hall.",
+    passed: [
+      ["haruki", "they're past you. they're going to your door"],
+      ["haruki", "go. quietly"],
+    ],
+    lobby: [
+      ["haruki", "one more outside the entrance. he keeps calling someone"],
+      ["haruki", "the auto door chimes. go while he's on the phone"],
+      ["haruki", "my car's at the end of the lot. key's on the front tyre"],
+    ],
+    objOut: "Get to the car. Move while he's on the phone.",
+    seen: "A flashlight found you.",
+    huh: "...someone there?",
+    chime: "[door chime]",
+    knock: "[knocking, upstairs]",
+    car: "get in",
+    phone: "[on the phone]",
+  },
+
 };
 
 export type Story = typeof en;
@@ -93,6 +122,35 @@ export const ja: Story = {
     out: ["haruki", "よし。エレベーターじゃなく階段だ。電話は切らない"],
     cat: "猫はベッドの下にいる。猫は無事だ。",
   },
+  c2: {
+    kicker: "03:52",
+    title: "階段",
+    sub: "5階分、下へ",
+    lines: [
+      ["haruki", "出たか？ エレベーターは触るな。誰かが止めた"],
+      ["haruki", "今ロビーに二人入った。懐中電灯持ってる。階段を上がってくる"],
+      ["haruki", "3階にエレベーターホールがある。そこで階段から外れてやり過ごせ"],
+    ],
+    objDown: "階段を下りろ。懐中電灯の光に入るな。",
+    objHide: "3階：階段から出て、エレベーターホールに隠れろ。",
+    passed: [
+      ["haruki", "通り過ぎた。お前の部屋に向かってる"],
+      ["haruki", "行け。静かに"],
+    ],
+    lobby: [
+      ["haruki", "入口の外にもう一人いる。ずっと誰かに電話してる"],
+      ["haruki", "自動ドアはチャイムが鳴る。あいつが電話してる間に出ろ"],
+      ["haruki", "駐車場の奥に俺の車がある。鍵は前のタイヤの上"],
+    ],
+    objOut: "車まで行け。あいつが電話している間に動け。",
+    seen: "懐中電灯に見つかった。",
+    huh: "……誰かいるのか？",
+    chime: "［ドアのチャイム］",
+    knock: "［上の階でノックの音］",
+    car: "乗る",
+    phone: "［電話中］",
+  },
+
 };
 
 export function S(): Story {
