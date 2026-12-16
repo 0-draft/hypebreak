@@ -70,9 +70,20 @@ async function chapterOne(page: Page) {
       { timeout: 90_000, intervals: [700] },
     )
     .toMatch(/stairs|階段/);
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /skip this part|この場面を飛ばす/ }).click();
-  await expect.poll(async () => (await game(page)).index, { timeout: 60_000 }).toBe(5);
+  // skip every chapter after C1 until the director hands back to the terminal
+  await expect
+    .poll(
+      async () => {
+        if (await active()) {
+          await page.keyboard.press("Escape");
+          const skip = page.getByRole("button", { name: /skip this part|この場面を飛ばす/ });
+          if (await skip.isVisible()) await skip.click();
+        }
+        return (await game(page)).index;
+      },
+      { timeout: 180_000, intervals: [1500] },
+    )
+    .toBe(5);
 }
 
 test("full playthrough with real keyboard input", async ({ page }) => {
