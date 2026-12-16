@@ -8,7 +8,8 @@ Writes <outdir>/vehicles.glb with separate root nodes:
   kei_wheel
   sedan_body (+ sedan_headlights, sedan_taillights, sedan_brakelights, sedan_wheel_fl/fr/rl/rr empties)
   sedan_wheel
-  police_car (+ police_lightbar_red, police_lightbar_blue, police_headlights, police_taillights)
+  police_car (+ police_lightbar_red, police_lightbar_blue, police_headlights, police_taillights, police_brakelights,
+              police_wheel_fl/fr/rl/rr empties: place sedan_wheel copies there)
   barrier (+ barrier_lamp), cone
 
 Blender axes: +Y forward, +Z up, +X right (driver's right). After the Y-up glTF export that is three's
@@ -748,59 +749,74 @@ def sedan_params(lo=False):
     )
 
 
-def build_sedan():
-    col = "sedan"
+def build_sedan(police=False):
+    """The black executive sedan, or (police=True) the same body as a white/black patrol car."""
+    col = "police" if police else "sedan"
+    pre = "police" if police else "sedan"
+    root = "police_car" if police else "sedan_body"
     P = sedan_params()
-    P.update(paint=lambda y, z: "paint", paint_key="sedan_paint", glass_key="glass_tint", frame_mat="paint2", paint2_key="chrome")
-    body = body_loft("sedan_body", P, col)
+    if police:
+        P.update(
+            paint=lambda y, z: "paint" if (-1.12 < y < 1.04 or z > 0.74) else "paint2",
+            paint_key="police_white",
+            paint2_key="police_black",
+            glass_key="glass",
+            frame_mat="trim",
+        )
+    else:
+        P.update(paint=lambda y, z: "paint", paint_key="sedan_paint", glass_key="glass_tint", frame_mat="paint2", paint2_key="chrome")
+    body = body_loft(root, P, col)
+    bump = "police_black" if police else "sedan_paint"
+    shiny = "trim" if police else "chrome"
     hit = Hit(body)
     det = []
     yb = hit.front(0, 0.0)
-    det.append(box("s_fbumper", (1.74, 0.26, 0.32), (0, yb - 0.08, -0.04), "sedan_paint", bev=0.1, segs=3))
+    det.append(box("s_fbumper", (1.74, 0.26, 0.32), (0, yb - 0.08, -0.04), bump, bev=0.1, segs=3))
     det.append(box("s_flip", (1.4, 0.1, 0.06), (0, yb - 0.02, -0.2), "plastic", bev=0.02))
     det.append(box("s_intake", (1.0, 0.05, 0.09), (0, yb + 0.04, -0.1), "plastic", bev=0.02))
     yg = hit.front(0, 0.25)
-    det.append(box("s_grille_frame", (0.78, 0.06, 0.26), (0, yg + 0.01, 0.24), "chrome", bev=0.02))
+    det.append(box("s_grille_frame", (0.78, 0.06, 0.26), (0, yg + 0.01, 0.24), shiny, bev=0.02))
     det.append(box("s_grille", (0.72, 0.06, 0.21), (0, yg + 0.02, 0.24), "plastic", bev=0.01))
     for k in range(9):
-        det.append(cyl(f"s_bar{k}", 0.006, 0.2, (-0.32 + k * 0.08, yg + 0.05, 0.24), "chrome", verts=6))
-    det.append(cyl("s_ornament", 0.035, 0.02, (0, yg + 0.06, 0.24), "chrome", rot=(R(90), 0, 0), verts=16))
+        det.append(cyl(f"s_bar{k}", 0.006, 0.2, (-0.32 + k * 0.08, yg + 0.05, 0.24), shiny, verts=6))
+    if not police:
+        det.append(cyl("s_ornament", 0.035, 0.02, (0, yg + 0.06, 0.24), "chrome", rot=(R(90), 0, 0), verts=16))
     det.append(box("s_fplate", (0.33, 0.012, 0.165), (0, hit.front(0, -0.02) + 0.012, -0.02), "plate", bev=0.004, segs=1))
     heads = []
-    head_m = light_mat("sedan_head_lens", (0.7, 0.72, 0.75), (1.0, 0.97, 0.9))
+    head_m = light_mat(f"{pre}_head_lens", (0.7, 0.72, 0.75), (1.0, 0.97, 0.9))
     for sx in (-1, 1):
         heads.append(decal(f"s_head{sx}", hit, 1.6, 1, sx * 0.45, sx * 0.72, 0.22, 0.33, head_m, wrap=12, taper=-5, nv=2))
         for k in range(3):
             xk = sx * (0.5 + k * 0.08)
             heads.append(cyl(f"s_proj{sx}{k}", 0.026, 0.03, (xk, hit.front(xk, 0.275) + 0.01, 0.275), head_m, rot=(R(90), 0, 0), verts=12))
         det.append(decal(f"s_ind{sx}", hit, 1.6, 1, sx * 0.45, sx * 0.72, 0.195, 0.215, mt("amber"), wrap=12, nv=1))
-    headlights = join("sedan_headlights", heads, col)
+    headlights = join(f"{pre}_headlights", heads, col)
     yrb = hit.back(0, 0.05)
-    det.append(box("s_rbumper", (1.74, 0.24, 0.32), (0, yrb + 0.07, 0.02), "sedan_paint", bev=0.1, segs=3))
+    det.append(box("s_rbumper", (1.74, 0.24, 0.32), (0, yrb + 0.07, 0.02), bump, bev=0.1, segs=3))
     det.append(box("s_rlip", (1.3, 0.08, 0.05), (0, yrb + 0.02, -0.17), "plastic", bev=0.02))
     for sx in (-1, 1):
         det.append(cyl(f"s_exhaust{sx}", 0.04, 0.12, (sx * 0.5, yrb + 0.02, -0.17), "chrome", rot=(R(90), 0, 0), verts=12))
     det.append(box("s_rplate", (0.33, 0.012, 0.165), (0, hit.back(0, 0.4) - 0.012, 0.4), "plate", bev=0.004, segs=1))
-    det.append(box("s_trunkchrome", (1.0, 0.02, 0.03), (0, hit.back(0, 0.53) - 0.008, 0.53), "chrome", bev=0.008))
-    tail_m = light_mat("sedan_tail_lens", (0.4, 0.02, 0.02), (1.0, 0.04, 0.02))
-    brake_m = light_mat("sedan_brake_lens", (0.4, 0.02, 0.02), (1.0, 0.03, 0.02))
+    det.append(box("s_trunkchrome", (1.0, 0.02, 0.03), (0, hit.back(0, 0.53) - 0.008, 0.53), shiny, bev=0.008))
+    tail_m = light_mat(f"{pre}_tail_lens", (0.4, 0.02, 0.02), (1.0, 0.04, 0.02))
+    brake_m = light_mat(f"{pre}_brake_lens", (0.4, 0.02, 0.02), (1.0, 0.03, 0.02))
     tails, brakes = [], []
     for sx in (-1, 1):
         tails.append(decal(f"s_tail{sx}", hit, -1.6, -1, sx * 0.5, sx * 0.74, 0.55, 0.65, tail_m, wrap=10, nv=2))
         brakes.append(decal(f"s_brake{sx}", hit, -1.6, -1, sx * 0.34, sx * 0.49, 0.55, 0.65, brake_m, nu=3, nv=2))
         det.append(decal(f"s_rev{sx}", hit, -1.6, -1, sx * 0.5, sx * 0.74, 0.525, 0.545, mt("chrome"), wrap=10, nv=1))
     brakes.append(box("s_hmsl", (0.5, 0.035, 0.022), (0, -2.38, hit.top(0, -2.38) + 0.008), brake_m, bev=0.008))
-    taillights = join("sedan_taillights", tails, col)
-    brakelights = join("sedan_brakelights", brakes, col)
+    taillights = join(f"{pre}_taillights", tails, col)
+    brakelights = join(f"{pre}_brakelights", brakes, col)
     for sx in (-1, 1):
         xs = hit.side(0.74, 0.58)
-        det.append(box(f"s_mirbase{sx}", (0.05, 0.1, 0.06), (sx * (xs + 0.01), 0.74, 0.66), "sedan_paint", bev=0.015))
-        det.append(box(f"s_mirror{sx}", (0.2, 0.1, 0.12), (sx * (xs + 0.11), 0.72, 0.72), "sedan_paint", bev=0.04, rot=(0, 0, R(-8 * sx)), segs=3))
+        det.append(box(f"s_mirbase{sx}", (0.05, 0.1, 0.06), (sx * (xs + 0.01), 0.74, 0.66), bump, bev=0.015))
+        det.append(box(f"s_mirror{sx}", (0.2, 0.1, 0.12), (sx * (xs + 0.11), 0.72, 0.72), bump, bev=0.04, rot=(0, 0, R(-8 * sx)), segs=3))
         det.append(box(f"s_mirglass{sx}", (0.17, 0.01, 0.09), (sx * (xs + 0.11), 0.665, 0.72), "chrome", rot=(0, 0, R(-8 * sx))))
         for yh in (0.25, -0.75):
             xh = hit.side(yh, 0.55)
-            det.append(box(f"s_handle{sx}{yh}", (0.02, 0.15, 0.03), (sx * (xh + 0.006), yh, 0.55), "chrome", bev=0.008))
-        det.append(box(f"s_sill{sx}", (0.02, 2.0, 0.025), (sx * (hit.side(-0.1, 0.02) + 0.004), -0.1, 0.02), "chrome", bev=0.006))
+            det.append(box(f"s_handle{sx}{yh}", (0.02, 0.15, 0.03), (sx * (xh + 0.006), yh, 0.55), shiny, bev=0.008))
+        det.append(box(f"s_sill{sx}", (0.02, 2.0, 0.025), (sx * (hit.side(-0.1, 0.02) + 0.004), -0.1, 0.02), shiny, bev=0.006))
     for k, xw in enumerate((0.35, -0.3)):
         det.append(box(f"s_wiper{k}", (0.6, 0.02, 0.015), (xw, 0.77, hit.top(xw, 0.77) + 0.02), "plastic", rot=(R(30), 0, R(3))))
     # interior, mostly hidden behind the tint
@@ -811,70 +827,72 @@ def build_sedan():
         det.append(box(f"s_back{sx}", (0.52, 0.14, 0.62), (sx * 0.4, -0.35, 0.46), "fabric", bev=0.05, rot=(R(-14), 0, 0)))
     det.append(box("s_rseat", (1.4, 0.52, 0.14), (0, -0.95, 0.14), "fabric", bev=0.05))
     det.append(box("s_rback", (1.4, 0.14, 0.55), (0, -1.22, 0.48), "fabric", bev=0.05, rot=(R(-18), 0, 0)))
-    body = join("sedan_body", [body] + det, col)
-    for ch in (headlights, taillights, brakelights):
+    kids = [headlights, taillights, brakelights]
+    if police:
+        det += police_kit(hit, yb, col)
+        red, blue, bar = police_lightbar(hit, col)
+        det.append(bar)
+        kids += [red, blue]
+    body = join(root, [body] + det, col)
+    for ch in kids:
         lib.set_origin(ch, (0, 0, 0))
         parent(ch, body)
     for nm, x, y in (("fl", -0.76, 1.47), ("fr", 0.76, 1.47), ("rl", -0.76, -1.45), ("rr", 0.76, -1.45)):
-        empty(f"sedan_wheel_{nm}", (x, y, 0), body, col)
+        empty(f"{pre}_wheel_{nm}", (x, y, 0), body, col)
+    if police:
+        return body
     w = wheel("sedan_wheel", 0.33, 0.225, 0.23, 5, "sedan", col, n=28)
     return body, w
 
 
-def build_police():
-    col = "police"
-    P = sedan_params(lo=True)
-    P.update(
-        paint=lambda y, z: "paint" if (-1.15 < y < 1.05 or z > 0.74) else "paint2",
-        paint_key="police_white",
-        paint2_key="police_black",
-        glass_key="glass",
-        frame_mat="trim",
-        smooth=60,
-        flat=3.0,
-    )
-    body = body_loft("police_car", P, col)
-    hit = Hit(body)
-    det = []
-    yb = hit.front(0, 0.0)
-    det.append(box("p_fbumper", (1.74, 0.24, 0.3), (0, yb - 0.08, -0.04), "police_black"))
-    det.append(box("p_grille", (0.7, 0.05, 0.16), (0, hit.front(0, 0.25) + 0.01, 0.24), "plastic"))
-    det.append(box("p_rbumper", (1.74, 0.22, 0.3), (0, hit.back(0, 0.05) + 0.07, 0.02), "police_black"))
-    det.append(box("p_fplate", (0.33, 0.012, 0.165), (0, hit.front(0, -0.04) + 0.012, -0.04), "plate"))
-    det.append(box("p_rplate", (0.33, 0.012, 0.165), (0, hit.back(0, 0.4) - 0.012, 0.4), "plate"))
+def police_kit(hit, yb, col):
+    """Push bar on the nose and POLICE lettering on the front doors."""
+    parts = []
+    yp = yb + 0.12
     for sx in (-1, 1):
-        det.append(box(f"p_mirror{sx}", (0.18, 0.08, 0.1), (sx * (hit.side(0.74, 0.58) + 0.1), 0.72, 0.72), "police_black", bev=0.03, segs=1))
-    heads = [decal(f"p_head{sx}", hit, 1.6, 1, sx * 0.45, sx * 0.72, 0.22, 0.33, light_mat("police_head_lens", (0.7, 0.72, 0.75), (1.0, 0.97, 0.9)), wrap=12, nu=3, nv=1) for sx in (-1, 1)]
-    tails = [decal(f"p_tail{sx}", hit, -1.6, -1, sx * 0.4, sx * 0.74, 0.55, 0.65, light_mat("police_tail_lens", (0.4, 0.02, 0.02), (1.0, 0.04, 0.02)), wrap=10, nu=3, nv=1) for sx in (-1, 1)]
-    zr = hit.top(0, -0.25)
-    det.append(box("p_bar_base", (1.2, 0.3, 0.05), (0, -0.25, zr + 0.03), "plastic", bev=0.015, segs=1))
-    red = box("police_lightbar_red", (0.56, 0.26, 0.11), (-0.3, -0.25, zr + 0.11), light_mat("police_red", (0.6, 0.02, 0.02), (1.0, 0.02, 0.01)), bev=0.03, segs=1, col=col)
-    blue = box("police_lightbar_blue", (0.56, 0.26, 0.11), (0.3, -0.25, zr + 0.11), light_mat("police_blue", (0.02, 0.05, 0.6), (0.02, 0.15, 1.0)), bev=0.03, segs=1, col=col)
-    det.append(box("p_bar_mid", (0.06, 0.26, 0.12), (0, -0.25, zr + 0.11), "plastic"))
-    wheels = []
-    for sx, y in ((1, 1.47), (-1, 1.47), (1, -1.45), (-1, -1.45)):
-        wh = join(
-            f"p_wheel{sx}{y}",
-            [
-                lathe(f"p_tyre{sx}{y}", [(0.22, -0.11), (0.33, -0.09), (0.33, 0.09), (0.22, 0.11)], 12, lambda i: 0, [mt("tyre")], col=col),
-                cyl(f"p_rim{sx}{y}", 0.22, 0.2, (0, 0, 0), "rim", rot=(0, R(90), 0), verts=12),
-            ],
-            col,
-        )
-        lib.set_origin(wh, (0, 0, 0))
-        if sx < 0:
-            wh.rotation_euler = (0, 0, math.pi)
-        wh.location = (sx * 0.76, y, 0)
-        lib.apply_all(wh)
-        bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
-        wheels.append(wh)
-    body = join("police_car", [body] + det + wheels, col)
-    hl = join("police_headlights", heads, col)
-    tl = join("police_taillights", tails, col)
-    for ch in (red, blue, hl, tl):
-        lib.set_origin(ch, (0, 0, 0))
-        parent(ch, body)
-    return body
+        parts.append(cyl(f"pb_post{sx}", 0.025, 0.52, (sx * 0.3, yp, 0.0), "plastic", verts=10))
+        parts.append(box(f"pb_mount{sx}", (0.04, 0.16, 0.04), (sx * 0.3, yp - 0.08, -0.05), "plastic"))
+    for z in (0.16, -0.08):
+        parts.append(cyl(f"pb_rail{z}", 0.022, 0.72, (0, yp + 0.01, z), "plastic", rot=(0, R(90), 0), verts=10))
+    parts.append(box("pb_plate", (0.5, 0.012, 0.16), (0, yp + 0.005, 0.04), "plastic", bev=0.005, segs=1))
+    for sx in (-1, 1):
+        cu = bpy.data.curves.new(f"police_text{sx}", "FONT")
+        cu.body = "POLICE"
+        cu.size = 0.15
+        cu.extrude = 0.003
+        cu.align_x = "CENTER"
+        cu.align_y = "CENTER"
+        cu.resolution_u = 3
+        t = bpy.data.objects.new(f"police_text{sx}", cu)
+        lib.coll(col).objects.link(t)
+        y0, z0 = 0.5, 0.36
+        t.location = (sx * (hit.side(y0, z0) + 0.004), y0, z0)
+        t.rotation_euler = (R(90), 0, R(90 * sx))
+        bpy.context.view_layer.objects.active = t
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        t.select_set(True)
+        bpy.ops.object.convert(target="MESH")
+        t = bpy.context.active_object
+        lib.apply_all(t)
+        tag(t, "police_black")
+        parts.append(t)
+    return parts
+
+
+def police_lightbar(hit, col):
+    yl = -0.42
+    zr = hit.top(0, yl)
+    bar = [box("p_bar_base", (1.22, 0.3, 0.045), (0, yl, zr + 0.03), "plastic", bev=0.015, col=col)]
+    for sx in (-1, 1):
+        bar.append(box(f"p_bar_foot{sx}", (0.06, 0.26, 0.04), (sx * 0.5, yl, zr + 0.008), "plastic", col=col))
+    red = box("police_lightbar_red", (0.55, 0.26, 0.1), (-0.29, yl, zr + 0.1), light_mat("police_red", (0.6, 0.02, 0.02), (1.0, 0.02, 0.01)), bev=0.035, segs=3, col=col)
+    blue = box("police_lightbar_blue", (0.55, 0.26, 0.1), (0.29, yl, zr + 0.1), light_mat("police_blue", (0.02, 0.05, 0.6), (0.02, 0.15, 1.0)), bev=0.035, segs=3, col=col)
+    bar.append(box("p_bar_mid", (0.05, 0.24, 0.11), (0, yl, zr + 0.1), "plastic", bev=0.01, col=col))
+    base = join("p_lightbar_base", bar, col)
+    return [red, blue, base]
+
+
 
 
 # ------------------------------------------------------------------ barrier and cone
@@ -930,7 +948,7 @@ def build_cone():
 
 kei, kei_w = build_kei()
 sedan, sedan_w = build_sedan()
-police = build_police()
+police = build_sedan(police=True)
 barrier = build_barrier()
 cone = build_cone()
 roots = [kei, kei_w, sedan, sedan_w, police, barrier, cone]
@@ -1039,7 +1057,7 @@ if PREVIEW:
     views = {"front34": (1.0, 1.0, 0.35), "rear34": (-1.0, -1.1, 0.4), "side": (1.0, 0.0, 0.12), "top": (0.4, 0.5, 1.6)}
 
     dups = {}
-    for body_ob, wob in ((kei, kei_w), (sedan, sedan_w)):
+    for body_ob, wob in ((kei, kei_w), (sedan, sedan_w), (police, sedan_w)):
         dups[body_ob.name] = []
         for e in body_ob.children:
             if "_wheel_" in e.name:

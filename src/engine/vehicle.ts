@@ -26,10 +26,10 @@ export interface VehicleOptions {
 
 const KEI_WHEELS: [number, number, boolean][] = [
   // x, z, front
-  [-0.62, -1.08, true],
-  [0.62, -1.08, true],
-  [-0.62, 1.05, false],
-  [0.62, 1.05, false],
+  [-0.62, -1.2, true],
+  [0.62, -1.2, true],
+  [-0.62, 1.24, false],
+  [0.62, 1.24, false],
 ];
 
 export class Vehicle {

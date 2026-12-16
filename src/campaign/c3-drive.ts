@@ -148,8 +148,9 @@ export const c3: Chapter = {
       let at: [number, number, boolean][] | null = null;
       if (models) {
         mesh = models.clone(kind === "kei" ? "kei_body" : kind === "sedan" ? "sedan_body" : "police_car");
-        at = kind === "police" ? null : hubs(mesh, kind);
-        if (kind !== "police") wheels = (at ?? []).map(() => models.clone(kind === "kei" ? "kei_wheel" : "sedan_wheel"));
+        // the police car is the sedan body in livery: same wheel hubs, same wheels
+        at = hubs(mesh, kind);
+        wheels = (at ?? []).map(() => models.clone(kind === "kei" ? "kei_wheel" : "sedan_wheel"));
       } else {
         const s = standIn(kind === "kei" ? 0xe8e6df : kind === "sedan" ? 0x0b0b0d : 0xf0f0f0, big ? 4.6 : 3.4);
         mesh = s.mesh;
