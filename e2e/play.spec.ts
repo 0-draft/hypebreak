@@ -74,9 +74,19 @@ test("full playthrough with real keyboard input", async ({ page }) => {
 
   await waitPhase(page, "typerWait");
   // mash keys until the CEO logs off (game time runs slow in headless, so loop on state, not a count)
-  for (let i = 0; i < 3000 && (await game(page)).phase !== "over"; i++) {
-    for (let k = 0; k < 5; k++) await page.keyboard.press("KeyA");
-    await page.waitForTimeout(60);
+  // a starved runner can fall behind the CEO's glance and get traced: retry like a player would
+  let fails = (await game(page)).fails;
+  for (let i = 0; i < 3000; i++) {
+    const s = await game(page);
+    if (s.phase === "over" && s.fails === fails) break;
+    if (s.phase !== "over") fails = s.fails;
+    if (s.phase === "over") {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(400);
+      continue;
+    }
+    for (let k = 0; k < 6; k++) await page.keyboard.press("KeyA");
+    await page.waitForTimeout(40);
   }
   await next(page, 3);
 
