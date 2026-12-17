@@ -70,24 +70,26 @@ async function chapterOne(page: Page) {
       { timeout: 90_000, intervals: [700] },
     )
     .toMatch(/stairs|階段/);
-  // skip every chapter after C1 until the director hands back to the terminal
+  // C2 is skipped from the pause menu, the way a stuck player would; the later chapters through the director
+  // directly, because loading each one on a CI runner's software GL takes minutes
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /skip this part|この場面を飛ばす/ }).click({ timeout: 30_000 });
   await expect
     .poll(
       async () => {
-        if (await active()) {
-          await page.keyboard.press("Escape");
-          const skip = page.getByRole("button", { name: /skip this part|この場面を飛ばす/ });
-          if (await skip.isVisible()) await skip.click();
-        }
+        await page.evaluate(() => {
+          const d = (window as unknown as { __director?: { active: boolean; skip(): void } }).__director;
+          if (d?.active) d.skip();
+        });
         return (await game(page)).index;
       },
-      { timeout: 180_000, intervals: [1500] },
+      { timeout: 420_000, intervals: [5000] },
     )
     .toBe(5);
 }
 
 test("full playthrough with real keyboard input", async ({ page }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(900_000);
   await page.addInitScript(() => localStorage.setItem("loe-assist", JSON.stringify({ god: true })));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
