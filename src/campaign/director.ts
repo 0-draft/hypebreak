@@ -70,6 +70,8 @@ export class Director {
   private cp = 0;
   private fails = 0;
   private token = 0;
+  /** a chapter's stage is being built: its start() still holds the physics world, so skip/restart must wait */
+  private building = false;
   private phys: Physics | null = null;
   private paused = false;
   private failing = false;
@@ -122,7 +124,11 @@ export class Director {
     if (!f) return this.finish();
     this.active = true;
     this.fails = id === this.chapter?.id ? this.fails : 0;
-    this.chapter = await f();
+    // loading the chapter's code counts as building: a skip now would race the build below
+    this.building = true;
+    this.chapter = await f().finally(() => {
+      this.building = false;
+    });
     this.cp = cp;
     this.save();
     this.hud.show(true);
@@ -131,6 +137,15 @@ export class Director {
   }
 
   private async build(withCard: boolean): Promise<void> {
+    this.building = true;
+    try {
+      await this.buildStage(withCard);
+    } finally {
+      this.building = false;
+    }
+  }
+
+  private async buildStage(withCard: boolean): Promise<void> {
     const ch = this.chapter;
     if (!ch) return;
     const token = ++this.token;
@@ -232,7 +247,7 @@ export class Director {
   }
 
   restart(): void {
-    if (!this.active) return;
+    if (!this.active || this.building) return;
     this.resume();
     void this.hud.fade(1, 0.3).then(async () => {
       await this.build(false);
@@ -241,7 +256,7 @@ export class Director {
   }
 
   skip(): void {
-    if (!this.active) return;
+    if (!this.active || this.building) return;
     this.resume();
     void this.next();
   }
